@@ -1,0 +1,394 @@
+local _, R = ...
+local M=R.Model
+R.model=M.new()
+R.queue={}
+R.localAura={}
+R.itemSpells={}
+R.stats={sent=0,received=0,blocked=0,trades=0,errors=0}
+-- Never inspect or compare a restricted value. Fail closed if access cannot be established.
+function R.clean(v)
+  if type(issecretvalue)=="function" then
+    local ok,secret=pcall(issecretvalue,v)
+    if not ok or secret then return false end
+  end
+  if type(canaccessvalue)=="function" then
+    local ok,allowed=pcall(canaccessvalue,v)
+    if not ok or not allowed then return false end
+  end
+  return true
+end
+function R.safe(fn,...)
+  if type(fn)~="function" then return nil end
+  local ok,a,b,c,d=pcall(fn,...)
+  if not ok then return nil end
+  if not R.clean(a) then a=nil end
+  if not R.clean(b) then b=nil end
+  if not R.clean(c) then c=nil end
+  if not R.clean(d) then d=nil end
+  return a,b,c,d
+end
+function R.now() return R.safe(GetServerTime) or time() end
+local function number(v) return R.clean(v) and type(v)=="number" and v==v and v or nil end
+local function stringValue(v) return R.clean(v) and type(v)=="string" and v or nil end
+local function bool(v) return R.clean(v) and type(v)=="boolean" and v or nil end
+local function field(t,k)
+  if not R.clean(t) or type(t)~="table" then return nil end
+  local ok,v=pcall(function() return t[k] end)
+  if ok and R.clean(v) then return v end
+end
+function R.inCombat() return R.safe(InCombatLockdown)==true end
+function R.auraRestricted()
+  if R.inCombat() then return true end -- deliberately conservative, even for possibly readable buffs
+  if C_Secrets and C_Secrets.ShouldAurasBeSecret then return R.safe(C_Secrets.ShouldAurasBeSecret)~=false end
+  return false
+end
+function R.chatLocked()
+  if not R.db or not R.db.share then return true end
+  if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown then return R.safe(C_ChatInfo.InChatMessagingLockdown)~=false end
+  return R.inCombat()
+end
+function R.playerGUID(unit)
+  local g=R.safe(UnitGUID,unit)
+  if M.guid(g) then return g end
+end
+local function fullName(unit)
+  local n,r=R.safe(UnitFullName,unit)
+  if not n then n,r=R.safe(UnitName,unit) end
+  if type(n)~="string" or n=="" or n==UNKNOWNOBJECT then return nil end
+  if type(r)~="string" or r=="" then r=R.safe(GetNormalizedRealmName) or R.safe(GetRealmName) end
+  if type(r)=="string" and r~="" then return n,n.."-"..r:gsub("%s+","") end
+  return n,n
+end
+local function key(s) return type(s)=="string" and s:gsub("%s+$",""):lower() or nil end
+local function channel()
+  if LE_PARTY_CATEGORY_INSTANCE and R.safe(IsInGroup,LE_PARTY_CATEGORY_INSTANCE) then return "INSTANCE_CHAT" end
+  if R.safe(IsInRaid) then return "RAID" end
+  if R.safe(IsInGroup) then return "PARTY" end
+end
+R.channel=channel
+function R.initDB()
+  if type(RaidLockDB)~="table" then RaidLockDB={} end
+  R.db=RaidLockDB
+  for k,v in pairs(R.defaults) do
+    if type(R.db[k])~=type(v) then R.db[k]=v end
+  end
+  R.db.scale=math.max(.65,math.min(1.6,R.db.scale))
+  if not R.curseByID[R.db.curse] then R.db.curse="none" end
+  if R.db.point~="TOPLEFT" then R.db.point="TOPLEFT" end
+  if type(R.db.receipts)~="table" then R.db.receipts={} end
+  if type(R.db.cooldowns)~="table" then R.db.cooldowns={} end
+end
+function R.refreshRoster()
+  -- Avoid destroying the roster during restricted contexts where GUIDs can disappear.
+  if R.inCombat() then R.rosterPending=true; return false end
+  local roster, names, aliases={}, {}, {}
+  local function add(unit,index)
+    local id=R.playerGUID(unit); local n,full=fullName(unit)
+    local _,class=R.safe(UnitClass,unit)
+    local online=R.safe(UnitIsConnected,unit)
+    if index and (not n or not class or not id) and type(GetRaidRosterInfo)=="function" then
+      local ok,rn,_,_,_,_,rc,_,ro=pcall(GetRaidRosterInfo,index)
+      if ok and R.clean(rn) and R.clean(rc) and R.clean(ro) and type(rn)=="string" and type(rc)=="string" then
+        n=n or rn;full=full or rn;class=class or rc;online=ro
+      end
+    end
+    if not n or type(class)~="string" then return false end
+    if not id then
+      -- Offline/unavailable GUID: a name-only placeholder is never used for comms.
+      id="offline:"..key(full or n)
+    end
+    roster[id]={id=id,name=n,full=full,class=class,unit=unit,connected=online~=false and M.guid(id)}
+    if M.guid(id) then
+      names[key(full or n)]=id
+      local nk=key(n); if aliases[nk] and aliases[nk]~=id then aliases[nk]=false elseif aliases[nk]==nil then aliases[nk]=id end
+    end
+    return true
+  end
+  local good=true
+  if R.safe(IsInRaid) then
+    local count=R.safe(GetNumGroupMembers)
+    if type(count)~="number" or count<1 or count>40 then good=false
+    else for i=1,count do if not add("raid"..i,i) then good=false end end end
+  else
+    good=add("player")
+    local count=R.safe(GetNumSubgroupMembers) or 0
+    if type(count)~="number" or count>4 then good=false
+    else for i=1,count do if not add("party"..i) then good=false end end end
+  end
+  if not good then R.rosterPending=true; return false end
+  R.me=R.playerGUID("player")
+  if not R.me or not roster[R.me] then R.rosterPending=true; return false end
+  roster[R.me].unit="player"
+  R.isLock=roster[R.me].class=="WARLOCK"; R.rosterPending=false
+  R.names,R.aliases=names,aliases
+  -- Outgoing group data belongs to the current membership; never send stale queued observations to a new group.
+  for id in pairs(R.localAura) do if not roster[id] then R.localAura[id]=nil end end
+  M.setRoster(R.model,roster)
+  R.lastChannel=channel()
+  return true
+end
+function R.senderID(sender)
+  local k=key(sender)
+  if not k or not R.names then return end
+  return R.names[k] or R.aliases[k] or nil
+end
+function R.queueMessage(k,msg)
+  if not R.db or not R.db.share or not R.channel() or type(msg)~="string" or #msg>255 then return end
+  -- Bounded latest-value queue. The key stays stable for state and each target.
+  if not R.queue[k] then
+    local n=0; for _ in pairs(R.queue) do n=n+1 end
+    if n>=90 then return end
+  end
+  R.queue[k]={msg=msg,added=R.now()}
+end
+function R.flush()
+  if not R.registered or not R.channel() or not C_ChatInfo or R.chatLocked() then return end
+  local now=R.now(); local selected,entry
+  -- Prioritize own state and greetings, then oldest target observations.
+  for _,k in ipairs({"hello","state"}) do if R.queue[k] then selected=k;entry=R.queue[k];break end end
+  if not entry then
+    for k,item in pairs(R.queue) do if not entry or item.added<entry.added then selected=k;entry=item end end
+  end
+  if not entry then return end
+  if now-entry.added>R.tradeTTL then R.queue[selected]=nil;return end
+  local result=R.safe(C_ChatInfo.SendAddonMessage,R.prefix,entry.msg,R.channel())
+  if result==0 then R.queue[selected]=nil; R.stats.sent=R.stats.sent+1
+  elseif result==3 or result==8 or result==11 or result==nil then R.stats.blocked=R.stats.blocked+1
+  else R.queue[selected]=nil; R.stats.blocked=R.stats.blocked+1 end
+end
+function R.scanBags()
+  if not C_Container then return nil end
+  local count={hs=0,ss=0,shards=0,items={}}
+  for bag=0,(NUM_BAG_SLOTS or 4) do
+    local slots=R.safe(C_Container.GetContainerNumSlots,bag)
+    if type(slots)~="number" or slots<0 or slots>200 or (bag==0 and slots==0) then return nil end
+    for slot=1,slots do
+      local ok,info=pcall(C_Container.GetContainerItemInfo,bag,slot)
+      if not ok or not R.clean(info) then return nil end
+      if info~=nil then
+        local itemID=number(field(info,"itemID"))
+        if not itemID then return nil end
+        local group=R.HSSet[itemID] and "hs" or R.SSSet[itemID] and "ss" or itemID==R.shard and "shards" or nil
+        if group then
+          local n=number(field(info,"stackCount"))
+          if not n or n<1 then return nil end
+          count[group]=count[group]+n
+          count.items[itemID]=true
+        end
+      end
+    end
+  end
+  return count
+end
+-- Returns observed end time or unknown (-1). No other player's item API is used.
+function R.cooldown(list,bag,kind,now)
+  local saved=R.db.cooldowns[kind]
+  if type(saved)=="number" and saved>now and saved<=now+(kind=="hs" and 125 or 1805) then return saved end
+  local best,read=0,false
+  if C_Item and C_Item.GetItemCooldown and bag then
+    local localTime=R.safe(GetTime)
+    if type(localTime)=="number" then
+      for _,id in ipairs(list) do
+        if bag.items[id] then
+          local start,dur,enabled=R.safe(C_Item.GetItemCooldown,id)
+          if type(start)=="number" and type(dur)=="number" and enabled==true then
+            read=true
+            if dur>=10 and dur<=(kind=="hs" and 125 or 1805) and start+dur>localTime then
+              best=math.max(best,now+math.ceil(start+dur-localTime))
+            end
+          end
+        end
+      end
+    end
+  end
+  if best>now then R.db.cooldowns[kind]=best;return best end
+  if read then return 0 end
+  return -1
+end
+function R.learnItemSpells(bag)
+  if not C_Item or not C_Item.GetItemSpell then return end
+  for id in pairs(bag.items) do
+    local kind=R.HSSet[id] and "hs" or R.SSSet[id] and "ss"
+    if kind then
+      local _,spell=R.safe(C_Item.GetItemSpell,id)
+      if type(spell)=="number" then R.itemSpells[spell]=kind end
+    end
+  end
+end
+function R.sample(force)
+  if not R.me or not R.model.members[R.me] then return end
+  local now=R.now()
+  local bag=R.scanBags()
+  if bag then R.learnItemSpells(bag) end
+  local s={t=now,hs=bag and bag.hs or -1,ss=R.isLock and bag and bag.ss or -1,
+    shards=R.isLock and bag and bag.shards or -1,hcd=R.cooldown(R.HS,bag,"hs",now),
+    scd=R.isLock and R.cooldown(R.SS,bag,"ss",now) or -1,curse=R.isLock and R.db.curse or "none"}
+  M.state(R.model,R.me,s,now)
+  local fingerprint=table.concat({s.hs,s.ss,s.shards,s.hcd,s.scd,s.curse},"|")
+  if force or fingerprint~=R.lastFingerprint or not R.lastSentState or now-R.lastSentState>=25 then
+    R.lastFingerprint=fingerprint;R.lastSentState=now
+    R.queueMessage("state",M.encodeState(s))
+  end
+end
+function R.castSucceeded(unit,spell)
+  if not R.clean(unit) or unit~="player" or not R.clean(spell) or type(spell)~="number" then return end
+  local kind=R.itemSpells[spell] or (R.SSAuraSet[spell] and "ss")
+  if kind then
+    R.db.cooldowns[kind]=R.now()+(kind=="hs" and 120 or 1800)
+    R.scheduleSample(.2)
+  end
+end
+-- UNIT_AURA payload is deliberately ignored; queries run only while readable and visible.
+function R.readSS(unit)
+  if R.auraRestricted() then return nil end
+  if R.safe(UnitIsVisible,unit)~=true and unit~="player" then return nil end
+  if not C_UnitAuras or not C_UnitAuras.GetUnitAuraBySpellID then return nil end
+  local now,gtime=R.now(),R.safe(GetTime)
+  if type(gtime)~="number" then return nil end
+  local uncertain=false
+  for _,id in ipairs(R.SSAuras) do
+    -- Do not call a spell-specific query when the API declares the aura secret.
+    if C_Secrets and C_Secrets.ShouldSpellAuraBeSecret and R.safe(C_Secrets.ShouldSpellAuraBeSecret,id)~=false then
+      uncertain=true
+    else
+      local ok,a=pcall(C_UnitAuras.GetUnitAuraBySpellID,unit,id)
+      if not ok or not R.clean(a) then uncertain=true
+      elseif a~=nil then
+        local expiry=number(field(a,"expirationTime")); local source=stringValue(field(a,"sourceUnit"))
+        if expiry and expiry>gtime and expiry-gtime<=1805 then
+          return now+math.ceil(expiry-gtime),source and R.playerGUID(source) or nil
+        end
+        uncertain=true
+      end
+    end
+  end
+  if uncertain then return nil end
+  return 0
+end
+function R.scanAuras(sendAll)
+  if not R.db or R.auraRestricted() then return end
+  local now=R.now()
+  for id,m in pairs(R.model.members) do
+    if m.connected~=false and R.playerGUID(m.unit)==id then
+      local expires,source=R.readSS(m.unit)
+      if expires~=nil then
+        local old=R.localAura[id]
+        local a={t=now,expires=expires,source=source}
+        R.localAura[id]=a
+        M.aura(R.model,id,expires,source,now,now,true)
+        -- Only active or removed previously observed SS are broadcast. No 40-player negative flood.
+        if (expires>now or old and old.expires>0) and
+           (sendAll or not old or math.abs(expires-old.expires)>2 or old.source~=source
+             or (expires>now and now-(old.sent or 0)>=25)) then
+          R.queueMessage("a:"..id,M.encodeAura(id,a)); a.sent=now
+        else a.sent=old and old.sent or 0 end
+      end
+    end
+  end
+end
+function R.replayReceipts()
+  local now=R.now()
+  for id,t in pairs(R.db.receipts) do
+    if not M.guid(id) or not M.timeValid(t,now,R.tradeTTL) then R.db.receipts[id]=nil
+    elseif R.isLock and R.me and R.model.members[id] then
+      M.trade(R.model,R.me,id,t,now)
+      R.queueMessage("g:"..id,M.encodeTrade(id,t))
+    end
+  end
+end
+function R.resync()
+  if not R.db then return end
+  R.refreshRoster();R.sample(true);R.replayReceipts();R.scanAuras(true)
+  R.queueMessage("hello",M.hello())
+end
+local function tradePartner()
+  local id=R.playerGUID("npc")
+  if id and R.model.members[id] then return id end
+  local n,full=fullName("npc")
+  return full and R.senderID(full) or n and R.senderID(n) or nil
+end
+function R.tradeOpen()
+  R.trade={target=tradePartner(),opened=R.now(),offered=false,closed=false}
+  R.tradeSnapshot()
+end
+function R.tradeSnapshot(change)
+  local tr=R.trade
+  if not tr or tr.closed or not tr.target or not R.isLock then return end
+  local offered=false
+  for i=1,6 do
+    local link=R.safe(GetTradePlayerItemLink,i)
+    if type(link)=="string" then
+      local id=tonumber(link:match("item:(%d+)"))
+      if R.HSSet[id] then offered=true end
+    end
+  end
+  if change and tr.offered~=offered then tr.acceptedOffered=nil end
+  tr.offered=offered
+end
+function R.tradeAccept(playerAccepted,targetAccepted)
+  R.tradeSnapshot()
+  local tr=R.trade
+  if tr and R.clean(playerAccepted) and R.clean(targetAccepted) then
+    if playerAccepted==1 or playerAccepted==true then tr.acceptedOffered=tr.offered end
+  end
+end
+function R.tradeClosed()
+  local tr=R.trade
+  if tr and not tr.closed then tr.closed=true;tr.closedAt=R.now() end
+end
+function R.tradeResult(message)
+  if not R.clean(message) or type(message)~="string" then return end
+  local tr=R.trade
+  if not tr then return end
+  if message==ERR_TRADE_COMPLETE then
+    R.trade=nil
+    local now=R.now()
+    if R.isLock and tr.target and (tr.offered or tr.acceptedOffered) and (not tr.closed or now-(tr.closedAt or 0)<=5) then
+      if M.trade(R.model,R.me,tr.target,now,now) then
+        R.db.receipts[tr.target]=now; R.stats.trades=R.stats.trades+1
+        R.queueMessage("g:"..tr.target,M.encodeTrade(tr.target,now))
+      end
+    end
+    R.scheduleSample(.3)
+  elseif message==ERR_TRADE_CANCELLED or message==ERR_TRADE_BAG_FULL or message==ERR_TRADE_TARGET_BAG_FULL
+    or message==ERR_TRADE_MAX_COUNT_EXCEEDED or message==ERR_TRADE_TARGET_MAX_COUNT_EXCEEDED then
+    R.trade=nil
+  end
+end
+function R.receive(prefix,msg,chan,sender)
+  if not R.db.share or not R.clean(prefix) or not R.clean(msg) or not R.clean(chan) or not R.clean(sender)
+      or prefix~=R.prefix or chan~=R.channel() then return end
+  local id=R.senderID(sender); if not id or id==R.me then return end
+  local verb,p=M.decode(msg); if not verb then return end
+  local now=R.now();local ok=false
+  if verb=="S" then ok=M.state(R.model,id,p,now)
+  elseif verb=="G" then ok=M.trade(R.model,id,p.target,p.t,now)
+  elseif verb=="A" and R.model.members[id] then
+    ok=M.aura(R.model,p.target,p.expires,p.source,p.t,now,false)
+  elseif verb=="H" then
+    R.helloSeen=R.helloSeen or {}
+    if now-(R.helloSeen[id] or 0)>5 then
+      R.helloSeen[id]=now;R.sample(true);R.replayReceipts();R.scanAuras(true)
+    end
+    ok=true
+  end
+  if ok then R.stats.received=R.stats.received+1 end
+end
+function R.scheduleSample(delay)
+  if R.sampleScheduled then return end
+  R.sampleScheduled=true
+  C_Timer.After(delay or .25,function() R.sampleScheduled=false;R.sample() end)
+end
+function R.scheduleAura()
+  if R.auraScheduled or R.auraRestricted() then return end
+  R.auraScheduled=true
+  C_Timer.After(.4,function() R.auraScheduled=false;R.scanAuras() end)
+end
+function R.print(s) if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffc5a5f5Raid Lock:|r "..s) end end
+function R.debug()
+  local _,build,_,iface=R.safe(GetBuildInfo)
+  local v=M.view(R.model,R.now())
+  R.print(("v%s build=%s interface=%s group=%s auraRestricted=%s chatLocked=%s prefix=%s peers=%d/%d sent=%d recv=%d trades=%d blocked=%d errors=%d")
+    :format(R.version,tostring(build),tostring(iface),tostring(R.channel()),tostring(R.auraRestricted()),tostring(R.chatLocked()),
+      tostring(R.registered),v.lockReports,v.lockCount,R.stats.sent,R.stats.received,R.stats.trades,R.stats.blocked,R.stats.errors))
+end

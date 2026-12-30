@@ -1,0 +1,20 @@
+# Implementation research — WoW Forever
+
+Reviewed public descriptions, API documentation, and public development notes. The implementation is original, not copied from the sources.
+
+- [Warlock Healthstone Tracker](https://www.curseforge.com/wow/addons/warlock-healthstone-tracker): Classic's transfer/consumption/peer-sync pattern. Its combat-log approach cannot be used in Forever.
+- [Forever Healthstone](https://www.curseforge.com/wow/addons/forever-healthstone): current client evidence for bags and trade-window item handling; Raid Lock only observes trade, does not move/accept items.
+- [Warlockin' 1.5.15](https://www.curseforge.com/wow/addons/warlockin/files/10129679): removed blocked combat-log use and retains last known SS timer in combat.
+- [Forever API notes](https://github.com/matejkadlec/forever-addons/blob/master/docs/forever-api-notes.md): rank groups, modern item cooldown and secret-value caveats.
+- [Modern API patterns](https://github.com/ericosg/wow-forever-addons/blob/main/kb/research/modern-api-patterns.md): addon communication and lockdown result codes.
+- [Forever API patch notes](https://warcraft.wiki.gg/wiki/Patch_1.60.1/API_changes/notes): modern UI and secret restrictions apply.
+- [GetUnitAuraBySpellID](https://warcraft.wiki.gg/wiki/API:C_UnitAuras.GetUnitAuraBySpellID), [ShouldAurasBeSecret](https://warcraft.wiki.gg/wiki/API:C_Secrets.ShouldAurasBeSecret): conservative per-unit aura observations.
+- [Trade item link](https://warcraft.wiki.gg/wiki/API:GetTradePlayerItemLink), [UI_INFO_MESSAGE](https://warcraft.wiki.gg/wiki/UI_INFO_MESSAGE): use a local trade snapshot and localized successful completion, not merely closed/accepted.
+- [C_Item.GetItemCooldown](https://warcraft.wiki.gg/wiki/API:C_Item.GetItemCooldown), [C_Item.GetItemSpell](https://warcraft.wiki.gg/wiki/API:C_Item.GetItemSpell): owner-only best-effort cooldown reporting.
+- [Forever warlock guide](https://www.warcrafttavern.com/forever/guides/warlock/): Elements includes former Shadow coverage; Curse of Shadow removed; Agony/Doom are Banes. Utility duplicate warnings only.
+- [Nemesis](https://github.com/iMagicKey/nemesis): same owner's Forever 1.60.1 / Interface 16001 version and release conventions; separate codebase.
+
+## Protocol
+Prefix `RaidLock1`, protocol `RL1`; RAID/PARTY/INSTANCE_CHAT only, validated server sender mapped to current roster GUID. H: greeting. S: owner snapshot, G: successful local warlock transfer estimate, A: observed aura. Timestamps are server seconds, bounded and validated. Receive and send only readable data; no trade replay from a departed sender. Receipts expire at 15 min; reports expire at 100 s. Independent settings are per character. No external networking, logs, combat log or automated gameplay.
+
+Group names/IDs are retained transiently for coordination; own observed trade receipts and settings/cooldown expiry are saved per character. Disable Share in the settings to stop group messages. No personal data is sent outside the game group by Raid Lock.

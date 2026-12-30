@@ -1,0 +1,167 @@
+-- Local deterministic tests. Do not confuse these with running in WoW Forever.
+local R={}; local n=0
+local function check(v,label) n=n+1; if not v then error("FAIL "..label,2) end end
+local function eq(a,b,label) check(a==b,label.." expected "..tostring(b).." got "..tostring(a)) end
+for _,file in ipairs({"Data.lua","Model.lua","Core.lua","UI.lua"}) do assert(loadfile("RaidLock/"..file))("RaidLock",R) end
+local M=R.Model
+local a,b,c="Player-1-00000001","Player-1-00000002","Player-1-00000003"
+local now=100000
+local function members() return {
+  [a]={name="Lock A",class="WARLOCK",unit="player",connected=true},
+  [b]={name="Lock B",class="WARLOCK",unit="party1",connected=true},
+  [c]={name="Healer",class="PRIEST",unit="party2",connected=true}}
+end
+local function state(t,hs,curse,scd)
+  return {t=t,hs=hs,ss=1,shards=10,hcd=0,scd=scd or 0,curse=curse or "none"}
+end
+local m=M.new();M.setRoster(m,members())
+eq(M.hs(m,c,now),"unknown","no data is not missing")
+check(M.trade(m,a,c,now,now),"record trade")
+eq(M.hs(m,c,now),"given","trade estimate, not true owner data")
+check(not M.trade(m,a,c,now,now),"duplicate trade")
+check(M.state(m,c,state(now+1,0),now+1),"recipient report")
+eq(M.hs(m,c,now+1),"missing","owner overrides a trade")
+eq(M.hs(m,c,now+102),"unknown","stale owner no longer confirmed; old trade cannot resurrect")
+check(M.trade(m,b,c,now+105,now+105),"new trade")
+eq(M.hs(m,c,now+105),"given","new trade after missing")
+check(M.state(m,c,state(now+106,1),now+106),"owner confirms")
+eq(M.hs(m,c,now+106),"held","confirmed HS")
+check(M.state(m,c,state(now+107,-1),now+107),"unknown bag");
+eq(M.hs(m,c,now+107),"unknown","unknown report does not resurrect old transfer")
+check(not M.trade(m,c,b,now+108,now+108),"nonwarlock report rejected")
+check(not M.trade(m,a,c,now-901,now),"old trade rejected")
+check(not M.trade(m,a,c,now+99,now),"future trade rejected")
+check(not M.state(m,a,state(now,1001),now),"bad count rejected")
+check(not M.state(m,a,state(now,1,"shadow"),now),"obsolete Curse of Shadow not available")
+check(M.state(m,a,state(now,1,"elements"),now),"warlock A")
+check(M.state(m,b,state(now,2,"elements"),now),"warlock B")
+eq(M.view(m,now).conflicts.elements,2,"duplicate raid curse")
+eq(M.view(m,now).totals.shards,20,"shard totals exclude nonlock")
+eq(M.view(m,now).totals.hs,3,"HS stocks")
+check(M.aura(m,c,now+1400,a,now,now,true),"active aura")
+eq(#M.view(m,now).ss,1,"active SS")
+check(not M.aura(m,c,0,nil,now,now,false),"remote same-time negative cannot override direct")
+eq(#M.view(m,now+1401).ss,0,"SS expires")
+check(M.aura(m,c,0,nil,now+1,now+1,true),"direct removal")
+eq(#M.view(m,now+1).ss,0,"SS gone")
+local s=state(now,2,"agony",now+1800)
+local typ,decoded=M.decode(M.encodeState(s));eq(typ,"S","state wire");eq(decoded.shards,10,"shards wire");eq(decoded.curse,"agony","curse wire")
+local typ2,d2=M.decode(M.encodeTrade(c,now));eq(typ2,"G","trade wire");eq(d2.target,c,"target wire")
+local typ3,d3=M.decode(M.encodeAura(c,{t=now,expires=now+300,source=a}));eq(typ3,"A","aura wire");eq(d3.source,a,"source wire")
+eq(M.decode("RL9|H"),nil,"unknown version")
+eq(M.decode("RL1|S|bad|0|0|0|0|0|none"),nil,"malformed timestamp")
+eq(M.decode("RL1|G|100000|bad"),nil,"malformed GUID")
+eq(M.decode(string.rep("x",256)),nil,"oversized")
+eq(M.decode("RL1|H|"),nil,"unexpected field")
+M.setRoster(m,{[a]=members()[a]})
+eq(m.trades[c],nil,"departed trades removed");eq(m.peers[b],nil,"departed peers removed");eq(m.auras[c],nil,"departed aura removed")
+-- Actual core handlers with mocked Forever API.
+local restrict,chatlock=false,false
+local secrets={}
+issecretvalue=function(v) return secrets[v]==true end
+canaccessvalue=function(v) return not secrets[v] end
+GetServerTime=function() return now end; GetTime=function() return now-500 end;GetLocale=function() return "ruRU" end
+InCombatLockdown=function() return restrict end
+C_Secrets={ShouldAurasBeSecret=function() return restrict end,ShouldSpellAuraBeSecret=function() return false end}
+IsInRaid=function() return false end; IsInGroup=function() return true end; GetNumSubgroupMembers=function() return 2 end
+GetNormalizedRealmName=function()return "Test" end
+local ids={player=a,party1=b,party2=c,npc=c}
+local ns={player="Lock A",party1="Lock B",party2="Healer",npc="Healer"}
+UnitExists=function(u)return ids[u]~=nil end
+UnitGUID=function(u)return ids[u] end
+UnitFullName=function(u)return ns[u],"Test" end
+UnitClass=function(u)return "Class",(u=="player" or u=="party1") and "WARLOCK" or "PRIEST" end
+UnitIsConnected=function()return true end;UnitIsVisible=function()return true end
+local sent={}
+C_ChatInfo={InChatMessagingLockdown=function()return chatlock end,SendAddonMessage=function(pre,msg,chan) sent[#sent+1]={pre,msg,chan};return 0 end}
+NUM_BAG_SLOTS=4
+local bags={{itemID=9421,stackCount=1},{itemID=6265,stackCount=4},{itemID=16896,stackCount=1},{itemID=19013,stackCount=1}}
+C_Container={GetContainerNumSlots=function(i)return i==0 and 5 or 0 end,GetContainerItemInfo=function(i,j)return i==0 and bags[j] or nil end}
+C_Item={GetItemSpell=function(id)return "item",id+100 end,GetItemCooldown=function()return 0,0,true end}
+C_Timer={After=function(_,fn)fn()end}
+C_UnitAuras={GetUnitAuraBySpellID=function(u,id) if u=="party2" and id==20765 then return {expirationTime=GetTime()+1400,sourceUnit="player"} end end}
+ERR_TRADE_COMPLETE="complete";ERR_TRADE_CANCELLED="cancel";ERR_TRADE_BAG_FULL="full";ERR_TRADE_TARGET_BAG_FULL="target full";ERR_TRADE_MAX_COUNT_EXCEEDED="limit";ERR_TRADE_TARGET_MAX_COUNT_EXCEEDED="target limit"
+local offered=true
+GetTradePlayerItemLink=function(i) if i==1 and offered then return "|Hitem:9421|h[Major Healthstone]|h" end end
+R.initDB();check(R.refreshRoster(),"roster refresh");eq(R.me,a,"player id");eq(R.senderID("Lock B-Test"),b,"full sender mapping")
+eq(R.db.showHSCD,false,"HS cooldown default off"); eq(R.db.showMissing,true,"missing on");eq(R.db.showReady,false,"ready hidden")
+eq(R.scanBags().hs,2,"all-rank bag scan");eq(R.scanBags().shards,4,"shard stack count")
+eq(R.scanBags().ss,1,"SS count")
+R.sample(true);eq(R.model.peers[a].hs,2,"self data");eq(R.model.peers[a].shards,4,"self shards")
+R.castSucceeded("player",9521);eq(R.db.cooldowns.hs,now+120,"own HS cast cache")
+R.scanAuras();eq(R.model.auras[c].expires,now+1400,"SS scanner");eq(R.model.auras[c].source,a,"SS source")
+restrict=true;eq(R.readSS("party2"),nil,"no reading in combat");check(not R.refreshRoster(),"preserve roster in combat")
+eq(R.model.auras[c].expires,now+1400,"last SS retained")
+restrict=false
+R.tradeOpen();R.tradeClosed();R.tradeResult(ERR_TRADE_CANCELLED);eq(R.model.trades[c],nil,"cancel is not a trade")
+R.tradeOpen();R.tradeAccept(1,1);R.tradeClosed();R.tradeResult(ERR_TRADE_COMPLETE);eq(R.model.trades[c].from,a,"completed trade")
+check(R.db.receipts[c]==now,"receipt saved")
+R.receive(R.prefix,M.encodeState(state(now,0)),"PARTY","Healer-Test");eq(M.hs(R.model,c,now),"missing","same second owner report overrides")
+R.receive(R.prefix,M.encodeState(state(now,1,"elements")),"PARTY","Lock B-Test");eq(R.model.peers[b].curse,"elements","sync curse")
+R.receive(R.prefix,M.encodeState(state(now,1,"doom")),"PARTY","Unknown-Test");eq(R.model.peers[b].curse,"elements","outsider ignored")
+R.registered=true;R.queueMessage("hello",M.hello());chatlock=true;R.flush();eq(#sent,0,"no forbidden message")
+chatlock=false;R.flush();eq(#sent,1,"queued message transmitted after unlock")
+local old=R.db.language;R.db.language="ru";eq(R.L("unknown"),"Нет данных","ru localization");R.db.language="en";eq(R.L("unknown"),"Unknown","en localization");R.db.language=old
+R.demo=true;local rows,v=R.makeRows(R.previewModel(),now);check(#rows>0,"preview model")
+local hasLight=false;for _,r in ipairs(rows)do if r.left=="Lightpriest" and r.right=="01:24" then hasLight=true end end
+check(not hasLight,"HS cooldown hidden by default")
+R.db.showHSCD=true;rows=R.makeRows(R.previewModel(),now);for _,r in ipairs(rows)do if r.left=="Lightpriest" and r.right=="01:24" then hasLight=true end end
+check(hasLight,"HS cooldown enabled")
+-- Secret value in a populated bag must not be interpreted as zero.
+local token={};secrets[token]=true;bags[5]=token
+eq(R.scanBags(),nil,"secret item makes snapshot unknown")
+bags[5]=nil
+R.demo=false
+-- Validate defaults are translated in both languages.
+for _,loc in pairs(R.locales) do for _,k in ipairs({"showMissing","showUnknown","showReady","showHSCD","showSS","showSSCD","showStock","stockShards","stockHS","stockSS","showCurses","showNonWarlock","share","locked","hide","settings","preview"}) do
+  check(type(loc[k])=="string" and loc[k]~="","localized "..k)
+end end
+print("Raid Lock: "..n.." mock checks passed")
+local frames={}
+local lastFrame
+local Methods={}
+local function widget()
+  local w={scripts={},events={},w=270,h=30,visible=true,scroll=0}
+  setmetatable(w,{__index=function(_,k)return Methods[k] or function() end end})
+  return w
+end
+function Methods:SetSize(w,h) self.w,self.h=w,h end
+function Methods:SetHeight(h) self.h=h end
+function Methods:GetHeight() return self.h end
+function Methods:GetEffectiveScale()return 1 end
+function Methods:GetLeft()return 30 end
+function Methods:GetTop()return 800 end
+function Methods:Show()self.visible=true end
+function Methods:Hide()self.visible=false end
+function Methods:IsShown()return self.visible end
+function Methods:SetText(t)self.value=t end
+function Methods:SetScript(k,v)self.scripts[k]=v end
+function Methods:CreateFontString()return widget()end
+function Methods:CreateTexture()return widget()end
+function Methods:GetVerticalScroll()return self.scroll end
+function Methods:SetVerticalScroll(x)self.scroll=x end
+function Methods:RegisterEvent(event)self.events=self.events or {};self.events[event]=true end
+function Methods:UnregisterEvent(event)self.events[event]=nil end
+CreateFrame=function(_,name) local f=widget();lastFrame=f; if name then frames[name]=f end;return f end
+UIParent=widget(); UISpecialFrames={}; STANDARD_TEXT_FONT="font"
+RAID_CLASS_COLORS={WARLOCK={r=.7,g=.5,b=1}}
+C_Timer.NewTicker=function()end
+C_ChatInfo.RegisterAddonMessagePrefix=function()return 0 end
+SlashCmdList={};tinsert=table.insert
+R.createHUD();R.render()
+check(R.hud:IsShown(),"lock HUD visible")
+R.toggleOptions();check(R.options:IsShown(),"options visible")
+local before=R.db.showHSCD;R.options.checks.showHSCD.scripts.OnClick()
+eq(R.db.showHSCD,not before,"real toggle callback")
+R.selectCurse("recklessness");eq(R.db.curse,"recklessness","real selection callback")
+R.options.preview.scripts.OnClick();check(R.demo,"preview callback enabled")
+R.options.preview.scripts.OnClick();check(not R.demo,"preview callback disabled")
+R.options.close.scripts.OnClick();check(not R.options:IsShown(),"options close callback")
+assert(loadfile("RaidLock/Boot.lua"))("RaidLock",R)
+local boot=lastFrame;boot.scripts.OnEvent(boot,"ADDON_LOADED","RaidLock")
+check(boot.events.CHAT_MSG_ADDON,"boot registered sync")
+check(not boot.events.COMBAT_LOG_EVENT_UNFILTERED,"no restricted combat log event")
+check(type(SlashCmdList.RAIDLOCK)=="function","slash registered")
+SlashCmdList.RAIDLOCK("demo");check(R.demo,"slash preview")
+SlashCmdList.RAIDLOCK("demo");check(not R.demo,"slash exits preview")
+print("Raid Lock: "..n.." total mock checks passed")

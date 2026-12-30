@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Raid Lock
+## Notes: Compact warlock raid coordination: HS, SS, shards and curse assignments.
+## Notes-ruRU: Координация чернокнижников: камни, осколки и проклятия.
+## Author: iMagicKey
+## Version: 0.1.0-beta
+## SavedVariablesPerCharacter: RaidLockDB
+## IconTexture: Interface\Icons\Spell_Shadow_SoulGem
+Data.lua
+Model.lua
+Core.lua
+UI.lua
+Boot.lua
