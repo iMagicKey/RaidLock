@@ -1,36 +1,38 @@
-# Raid Lock — Warlock Raid Assistant
+# Raid Lock — your Warlock Raid Assistant
 
-**Summary:** Compact warlock raid coordination for WoW Forever: healthstones, soulstones, soul shards and synchronized curse assignments.
+**Summary:** Raid Lock is a compact raid assistant for warlocks in WoW Forever, tracking Healthstones, Soulstones, Soul Shards and synchronized curse assignments.
 
-**Supported client:** World of Warcraft: Forever 1.60.1 (Interface 16001). Beta 0.1.0-beta. No dependencies.
+Keep your raid supplied, coordinate with fellow warlocks, and spend less time checking the entire roster. Raid Lock is a lightweight, configurable HUD designed for warlocks in World of Warcraft: Forever, with a focus on actionable information rather than a full raid table.
 
-## English
+**Target:** WoW Forever 1.60.1–1.60.2 (Interface 16001, 16002). **Version:** 0.1.1-beta. No dependencies.
 
-Raid Lock is a small raid and party coordination HUD for warlocks. It focuses on players who need Healthstones instead of displaying a full raid table.
+## Healthstone distribution
+- Show only players confirmed to need a Healthstone by default.
+- Keep unknown states separate instead of confusing them with missing stones.
+- Share successful Healthstone trade observations and direct inventory reports between addon users.
+- Optionally show known Healthstone holders and reported cooldowns.
 
-- Missing HS by default; collapse unknown players into a counter.
-- Track active Soulstone recipients and remaining duration.
-- Share Healthstone trade observations and available bag reports, total Soul Shards, Healthstones and Soulstones.
-- Select your curse or bane and see other warlocks' assignments. Duplicate utility curses are highlighted.
-- Optional HS and SS cooldowns, additional status rows, detailed stock counts, and non-warlock HUD.
-- Fully configurable visibility, scale, locking, English/Russian localization, and a sample-data preview.
+## Soulstone tracking
+- See active Soulstone recipients and remaining durations when available.
+- Optionally view warlock Soulstone cooldowns.
 
-Open settings with **/raidlock** or **/rl**. Non-warlocks can share their own reachable information in the background; no UI is required by default.
+## Warlock coordination
+- Share Soul Shard reserves and carried Healthstones and Soulstones.
+- Choose your assigned curse or bane and see fellow warlocks' assignments.
+- Highlight duplicate utility curses to help avoid redundant coverage.
 
-**Beta limitations:** Uses Blizzard's permitted in-game APIs. An observed trade is estimated presence, not a direct check of another player's bags. Without owner reports or trade observations, the status is unknown. Forever's combat and chat restrictions can delay updates and hide auras; SS timers can show last-known information. Cooldowns are best effort. No automatic casts, protected combat-log reading, or restriction workarounds. The beta has local mock tests; live-client validation is pending.
+## Compact and configurable
+- Choose which sections appear, adjust scale and lock or move the HUD.
+- Automatically follows the game client's language: English or Russian, with an English fallback and manual override.
+- Non-warlock party members with the addon can share their own available information without displaying the HUD by default.
 
-## Русский
+## Getting started
+1. Extract the RaidLock folder into Interface/AddOns and enable Raid Lock.
+2. Enter /rl or /raidlock to open settings.
+3. Ask fellow warlocks to install Raid Lock for synchronized observations, stock levels and curse assignments.
+4. Use /rl demo to preview the interface with sample data, or /rl debug for diagnostics.
 
-Raid Lock — компактная панель чернокнижника для пати и рейда в **WoW Forever**.
+## Beta and data accuracy
+Raid Lock distinguishes direct reports, observed trades and unknown states. It cannot inspect another character's inventory without their addon report. A successful observed trade indicates estimated presence, not a direct inventory check. Forever's combat and chat restrictions may temporarily delay synchronization or limit aura visibility; cooldowns and Soulstone timing are best effort. No automatic casting or API restriction workarounds. Local mock tests have passed; live-client validation is pending.
 
-- По умолчанию видны только подтверждённые нехватки HS и счётчик неизвестных состояний.
-- Активные SS на персонажах и оставшееся время.
-- Общие отчёты о выдаче HS, наличии камней и запасе осколков душ.
-- Выбор и синхронизация проклятий и бичей с другими варлоками, подсветка повторов служебных проклятий.
-- Настраиваемые секции, опциональные КД, масштаб и расположение, русский и английский языки.
-
-Настройки: **/raidlock** или **/rl**. Превью: **/rl demo**. Диагностика: **/rl debug**.
-
-Бета учитывает ограничения API Forever. Состояние неизвестно, если нет отчёта владельца или подтверждённой передачи; выдача не равнозначна проверке сумок. В бою ауры и синхронизация могут временно ограничиваться. Нет автоматического применения заклинаний и обходов ограничений. Локальные тесты пройдены, проверка непосредственно в клиенте предстоит.
-
-Open source (MIT): https://github.com/iMagicKey/RaidLock
+Open source (MIT): [GitHub repository](https://github.com/iMagicKey/RaidLock) | [Report an issue](https://github.com/iMagicKey/RaidLock/issues).

@@ -1,3 +1,9 @@
+0.1.1-beta — 2026-12-31 (Moscow date)
+- Added dual TOC interface declarations for Forever 1.60.1 and 1.60.2.
+- Removed a redundant HS label from the default HUD.
+- Updated English project documentation; automatic client language remains unchanged.
+- Re-ran local mock checks; live-client verification remains pending.
+
 0.1.0-beta — 2026-12-31 (Moscow date)
 - Compact, configurable HS shortage HUD; unknown statuses separated.
 - Active SS observations with remaining duration and stale indicator.

@@ -1,6 +1,6 @@
-# Test status — 0.1.0-beta
+# Test status — 0.1.1-beta
 
-Target: World of Warcraft: Forever **1.60.1**, Interface 16001, same client family as Nemesis.
+Target: World of Warcraft: Forever **1.60.1–1.60.2**, Interface 16001, 16002, same client family as Nemesis.
 Local Lua syntax and deterministic mocked tests are available. They are not a live client test.
 
 ## Live checklist (pending; owner elected to start with installable Beta)

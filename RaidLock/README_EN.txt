@@ -1,5 +1,5 @@
-RAID LOCK — beta 0.1.0-beta
-World of Warcraft: Forever 1.60.1 / Interface 16001 ONLY.
+RAID LOCK — beta 0.1.1-beta
+World of Warcraft: Forever 1.60.1–1.60.2 / Interface 16001, 16002 ONLY.
 Install: unzip into Forever's Interface/AddOns so RaidLock/RaidLock.toc exists.
 Enable Raid Lock in AddOns. Run /raidlock (or /rl) to configure.
 Default: only confirmed missing HS, collapsed unknown count, active SS,

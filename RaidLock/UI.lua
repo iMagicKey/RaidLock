@@ -72,7 +72,7 @@ function R.makeRows(model,now)
     local has=#v.held+#v.given
     local total=string.format("%d/%d",has,v.count)
     if #v.given>0 then total="~"..total end
-    add(rows,R.L("hs").."  "..R.L("missing")..": "..#v.missing,total,COL.purple,COL.dim,R.icons.hs,R.L("countHint"))
+    add(rows,R.L("missing")..": "..#v.missing,total,COL.purple,COL.dim,R.icons.hs,R.L("countHint"))
     if d.showMissing then
       for _,r in ipairs(v.missing) do add(rows,r.name,"− HS",classColor(r.class),COL.red,nil,R.L("demand").."\n"..R.L("ownBags")) end
       if #v.missing==0 and #v.unknown==0 and #v.given==0 then add(rows,R.L("allSet"),"",COL.green) end

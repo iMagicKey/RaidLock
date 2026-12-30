@@ -1,5 +1,5 @@
 local _, R = ...
-R.version = "0.1.0-beta"
+R.version = "0.1.1-beta"
 R.protocol = "RL1"
 R.prefix = "RaidLock1"
 R.peerTTL, R.tradeTTL, R.auraFresh = 100, 900, 20

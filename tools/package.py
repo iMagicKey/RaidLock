@@ -4,7 +4,7 @@ import re
 root=Path(__file__).resolve().parents[1]
 toc=(root/'RaidLock/RaidLock.toc').read_text(encoding='utf-8')
 version=re.search(r'^## Version: (.+)$',toc,re.M)[1]
-assert '## Interface: 16001' in toc
+assert '## Interface: 16001, 16002' in toc
 assert version in (root/'RaidLock/Data.lua').read_text(encoding='utf-8')
 assert version in (root/'RaidLock/CHANGELOG.txt').read_text(encoding='utf-8').splitlines()[0]
 dist=root/'dist';dist.mkdir(exist_ok=True)

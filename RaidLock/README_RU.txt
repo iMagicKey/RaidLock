@@ -1,5 +1,5 @@
-RAID LOCK — бета 0.1.0-beta
-Только World of Warcraft: Forever 1.60.1 / Interface 16001.
+RAID LOCK — бета 0.1.1-beta
+Только World of Warcraft: Forever 1.60.1–1.60.2 / Interface 16001, 16002.
 Распакуйте ZIP в Interface/AddOns клиента Forever, чтобы существовал
 RaidLock/RaidLock.toc. Включите Raid Lock в меню аддонов.
 Команды /raidlock и /rl открывают настройки.

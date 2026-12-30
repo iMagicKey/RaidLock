@@ -18,3 +18,6 @@ Reviewed public descriptions, API documentation, and public development notes. T
 Prefix `RaidLock1`, protocol `RL1`; RAID/PARTY/INSTANCE_CHAT only, validated server sender mapped to current roster GUID. H: greeting. S: owner snapshot, G: successful local warlock transfer estimate, A: observed aura. Timestamps are server seconds, bounded and validated. Receive and send only readable data; no trade replay from a departed sender. Receipts expire at 15 min; reports expire at 100 s. Independent settings are per character. No external networking, logs, combat log or automated gameplay.
 
 Group names/IDs are retained transiently for coordination; own observed trade receipts and settings/cooldown expiry are saved per character. Disable Share in the settings to stop group messages. No personal data is sent outside the game group by Raid Lock.
+
+## Forever 1.60.2 metadata
+[Adventurer Talents Forever](https://www.curseforge.com/wow/addons/adventurer-talent-forever/files/10453250) and [VoxCodex](https://www.curseforge.com/wow/addons/voxcodex/files/10559451) report dual interface declarations 16001, 16002. Raid Lock 0.1.1-beta uses both declarations and retains conservative API guards. No live validation or claim of verified 1.60.2 functionality.

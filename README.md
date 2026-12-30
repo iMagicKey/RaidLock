@@ -1,8 +1,12 @@
 # Raid Lock
 
-**0.1.0-beta** · World of Warcraft: **Forever** 1.60.1 · Interface 16001 · MIT
+**0.1.1-beta** · World of Warcraft: **Forever** 1.60.1–1.60.2 · Interface 16001, 16002 · MIT
 
-A lightweight, configurable raid coordination addon for warlocks. Show the exceptions, not a 40-player ledger.
+A lightweight, configurable raid assistant for warlocks. Keep the raid supplied, coordinate curses and track Soulstones without a full raid ledger.
+
+[CurseForge project preview](https://www.curseforge.com/wow/addons/raid-lock-raid-assistant/preview) · Project ID 1921323.
+
+The dual TOC targets the current Forever client versions; actual client behavior remains unverified.
 
 ## Features
 - Missing Healthstones only by default; known owners are hidden. Unknown status is a collapsed count, not a shortage.
@@ -25,15 +29,19 @@ A lightweight, configurable raid coordination addon for warlocks. Show the excep
 - Messages are queued during chat lockdown and refreshed when allowed. In-combat updates are not guaranteed. Curse selection is a declaration, not a cast or proof of application.
 - Forever has modern restrictions despite its classic setting. This beta is **not** for Classic Era, TBC, or Retail. Local tests are not live-game verification. No Blizzard endorsement.
 
-## Русский
+## Documentation
 
-Raid Lock — компактная панель координации чернокнижников для **WoW Forever**, не Classic. По умолчанию показывает только игроков без подтверждённого HS, счётчик неизвестных, активные SS, запасы осколков и камней, назначения проклятий. КД HS выключены; настрой всё через `/rl`.
-
-Отчёт владельца сумок надёжнее истории выдачи. Чужие сумки не читаются напрямую, выдача без отчёта получателя — предполагаемый статус. Ограничения Forever могут задерживать синхронизацию и скрывать ауры в бою. Бета собрана и проверена локально; нужна игровая проверка.
-
-[Русская памятка](RaidLock/README_RU.txt) · [English guide](RaidLock/README_EN.txt) · [Testing](docs/TESTING.md) · [CurseForge description](docs/CURSEFORGE-DESCRIPTION.md) · [Research](docs/RESEARCH.md)
+[English guide](RaidLock/README_EN.txt) · [Localized Russian in-game guide](RaidLock/README_RU.txt) · [Testing](docs/TESTING.md) · [CurseForge description](docs/CURSEFORGE-DESCRIPTION.md) · [Research](docs/RESEARCH.md)
 
 ## Development
 Original Lua implementation. No bundled libraries or copied addon code. Run `lua5.4 tests/test.lua` (or `texlua tests/test.lua`), then `python3 tools/package.py`. See [release procedure](docs/RELEASE.md).
 
 Source: https://github.com/iMagicKey/RaidLock · License: MIT.
+
+## Interface previews
+
+Illustrative renders from the addon's demo model and settings layout, not live-game screenshots. Actual game textures and fonts differ.
+
+![Compact HUD preview](media/preview-hud.png)
+
+![Settings preview](media/preview-settings.png)
