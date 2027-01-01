@@ -10,7 +10,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y lua5.4
       - run: for f in RaidLock/*.lua tests/*.lua; do luac5.4 -p "$f"; done
-      - run: lua5.4 tests/test.lua
+      - run: |
+          lua5.4 tests/test.lua
+          lua5.4 tests/coordination.lua
+          lua5.4 tests/readiness.lua
+          lua5.4 tests/beta03.lua
       - run: python3 tools/package.py
       - uses: actions/upload-artifact@v4
         with:

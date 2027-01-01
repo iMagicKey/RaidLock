@@ -319,4 +319,49 @@ check(not boot.events.COMBAT_LOG_EVENT_UNFILTERED,"no restricted combat log even
 check(type(SlashCmdList.RAIDLOCK)=="function","slash registered")
 SlashCmdList.RAIDLOCK("demo");check(R.demo,"slash preview")
 SlashCmdList.RAIDLOCK("demo");check(not R.demo,"slash exits preview")
+-- New controls: preserve legacy mode as an explicit toggle; click target opens
+-- a scrollable current roster picker, not a protected game target change.
+R.demo=false;R.refreshRoster();R.sample(true);R.openTasks("assignments")
+local f=R.tasks
+f.pages.assignments.targetControl.scripts.OnClick()
+check(f.roster:IsShown() and f.rosterOpen,"scrollable roster opens from target control")
+check(#f.roster.rows>=2,"roster rows populated")
+f.roster.rows[2].scripts.OnClick(f.roster.rows[2])
+check(not f.rosterOpen and not f.roster:IsShown(),"selecting roster row returns to tasks")
+R.openTasks("utility");eq(f.selected,"utility","utility page opens")
+local oldPortal=R.Coord.myPortal
+f.portalBtn.scripts.OnClick();eq(R.Coord.myPortal,not oldPortal,"portal button changes declared provider")
+local oldUtil=R.Coord.myUtility
+f.utilityBtn.scripts.OnClick();check(R.Coord.myUtility~=oldUtil,"utility button cycles duty")
+R.openTasks("assignments")
+local mask=R.Coord.myHSMask
+f.groupButtons[1].scripts.OnClick()
+check(R.Coord.myHSMask~=mask,"multi-group chip toggles responsibility")
+R.openOptions("curses")
+local beforeReq=R.db.requireElements
+R.options.requireButtons.elements.scripts.OnClick()
+eq(R.db.requireElements,not beforeReq,"required curse selector wired")
+R.options.checks.noCurseDuty.scripts.OnClick()
+check(R.db.noCurseDuty and R.db.curse=="none","explicit no curse duty control")
+R.selectCurse("elements");eq(R.db.noCurseDuty,false,"selecting a curse clears opt-out")
+R.openOptions("display")
+local oldMode=R.db.showMyTasks
+R.options.checks.showMyTasks.scripts.OnClick();eq(R.db.showMyTasks,not oldMode,"personal HUD can be disabled")
+R.options.checks.showMyTasks.scripts.OnClick();eq(R.db.showMyTasks,oldMode,"personal HUD can be restored")
+-- Both locales: no placeholder keys, native square icons, preview never sends.
+for _,lang in ipairs({"en","ru"}) do
+  R.db.language=lang;R.demo=true;R.refreshOptions()
+  local view=R.makeRows(R.previewModel(),now,false)
+  for _,x in ipairs(view) do
+    check(type(x.left)=="string" and x.left~="","localized preview row")
+    if x.ico then check(R.validIcon(x.ico),"preview native icon") end
+  end
+  R.openTasks("utility")
+  check(R.tasks.portalBtn.label.text~=nil and R.tasks.utilityBtn.label.text~=nil,"localized utility controls")
+end
+R.demo=false
+SlashCmdList.RAIDLOCK("demo ready");check(R.demo and R.demoReady,"ready demo explicitly enabled")
+local rv=R.Ready.view(R.previewModel(),now,{})
+check(rv.active,"ready demo active")
+SlashCmdList.RAIDLOCK("demo");check(not R.demo and not R.demoReady,"normal demo reset")
 print("Raid Lock: "..n.." total mock checks passed")

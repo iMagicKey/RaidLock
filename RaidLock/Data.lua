@@ -1,5 +1,5 @@
 local _, R = ...
-R.version = "0.2.0-beta"
+R.version = "0.3.0-beta"
 R.protocol = "RL1"
 R.prefix = "RaidLock1"
 R.peerTTL, R.tradeTTL, R.auraFresh = 100, 900, 20
@@ -20,6 +20,10 @@ R.iconDefs={
   firestone={spell=6366,path="INV_Misc_Gem_Bloodstone_02"},
   spellstone={spell=17728,path="INV_Misc_Gem_Sapphire_01"},
   stats={path="INV_Misc_Book_09"},
+  portal={spell=437169,alt=437311,path="Spell_Shadow_Twilight"},
+  banish={spell=710,path="Spell_Shadow_Cripple"},spelllock={spell=19647,path="Spell_Shadow_MindRot"},
+  devour={spell=19505,path="Spell_Nature_Purge"},fear={spell=5782,path="Spell_Shadow_Possession"},
+
 }
 R.icons={}
 for key,entry in pairs(R.iconDefs) do R.icons[key]="Interface\\Icons\\"..entry.path end
@@ -70,7 +74,10 @@ R.defaults = {
   language="auto", scale=1, locked=false, showParty=true, showSolo=false, showRaid=true, minimapAngle=225,
   compactCombat=true, showReadiness=true, readyExpand=true, afterWipe=true,
   showBudget=true, shardReserve=3, showSummons=true, showHSAssignments=true, showSSPlans=true,
-  parseSummonChat=true, showPet=false, expectPet="any", expectSacrifice=false, expectImbue="none", showSessionStats=false,
+  parseSummonChat=true, parseHSChat=true, prioritizeRoles=true, showMyTasks=true, myOnlyHS=true,
+  showPortal=true, showUtility=false, noCurseDuty=false,
+  requireElements=true, requireRecklessness=false, requireWeakness=false, requireTongues=false, requireExhaustion=false,
+  showPet=false, expectPet="any", expectSacrifice=false, expectImbue="none", showSessionStats=false,
   showMissing=true, showUnknown=true, unknownExpanded=false, showReady=false,
   showHSCD=false, showSS=true, showSSCD=false, showStock=true, stockExpanded=false,
   stockShards=true, stockHS=true, stockSS=true, showCurses=true, curseExpanded=true,
@@ -145,7 +152,7 @@ local extraEN={
   tip_stockHS="Include Healthstones carried by warlocks in the group.",
   tip_stockSS="Include Soulstones carried by warlocks in the group.",
   tip_showCurses="Show planned utility curse assignments and highlight duplicates. Does not cast spells.",
-  tip_curseExpanded="Include an individual row with each warlock's assigned curse.",
+  tip_curseExpanded="Include individual curse rows in the detailed HUD (disable My Tasks to use it). All assignments remain in Raid Tasks.",
   tip_showNonWarlock="Allow the HUD on other classes; synchronization can work in the background without it.",
   tip_showSolo="Automatically show the HUD when ungrouped. The minimap can still open it manually.",
   tip_showParty="Automatically show the HUD upon entering a party. Manual visibility lasts until the group context changes.",
@@ -350,6 +357,63 @@ local readinessLocales={
   readyPetMismatch={"Wrong demon","Другой демон"},
 }
 for key,t in pairs(readinessLocales) do en[key],ru[key]=t[1],t[2] end
+local newLocales={
+  showMyTasks={"My Tasks HUD","HUD: мои задачи"},
+  tip_showMyTasks={"Show a short personal task list instead of the full raid ledger. Click any row for details. Turn off to restore the classic detailed HUD.","Показывает короткий личный список задач вместо общего списка рейда. Нажмите строку для деталей. Выключите для подробной панели."},
+  myOnlyHS={"Only my HS responsibilities","Только мои задачи HS"},
+  tip_myOnlyHS={"Filter confirmed shortages and requests to your assigned work. The group total remains visible in the detailed window.","Фильтрует подтверждённые нехватки и запросы по вашей ответственности. Общий итог остаётся в окне задач."},
+  parseHSChat={"Detect HS requests in chat","Распознавать запросы HS"},
+  tip_parseHSChat={"Read exact group requests such as hs, hs pls, хс and нужен хс. A request is not proof of empty bags. No chat messages are sent.","Читает точные запросы группы, например hs, хс, нужен хс. Запрос не доказывает пустые сумки. Сообщения не отправляются."},
+  prioritizeRoles={"Tanks and healers first","Сначала танки и лекари"},
+  tip_prioritizeRoles={"Sort by the game-reported assigned role, when readable. Unknown roles are not inferred from class.","Сортирует по роли, назначенной в игре, когда она доступна. Не определяет роль по классу."},
+  showPortal={"Portal of Summoning","Портал призыва"},
+  tip_showPortal={"Show declared portal providers, readable spell cooldown and estimated reagent cost. No portal activation or travel is automated.","Показывает назначенных создателей портала, доступный КД и оценку реагентов. Без автоматического портала и перемещения."},
+  showUtility={"Demon & control assignments","Демоны и контроль"},
+  tip_showUtility={"Display optional declared Imp, Banish, Spell Lock, Devour Magic and Fear duties. No automatic casting or targeting.","Показывает опциональные назначения беса, изгнания, запрета школы, рассеивания и страха. Без автокаста и выбора цели."},
+  noCurseDuty={"No curse duty","Без задачи проклятия"},
+  tip_noCurseDuty={"Explicitly declare that no utility curse is assigned to you. Does not satisfy required raid coverage.","Явно отметьте, что вам не назначено утилитарное проклятие. Не заменяет необходимое рейду покрытие."},
+  requiredCurses={"Required curse plan (local)","Необходимые проклятия (локально)"},
+  tip_requiredCurses={"Select only effects needed by your raid composition or encounter. This checks planned coverage, not active enemy debuffs.","Выберите только нужные составу или боссу эффекты. Проверяются назначения, а не активные дебаффы."},
+  HSTasks={"HS tasks","Задачи HS"}, myTasks={"My tasks","Мои задачи"},
+  hsRequested={"HS requested","Запрошен HS"}, hsRequests={"HS requests","Запросы HS"},
+  hsRequestCount={"Requests (not inventory)","Запросы (не наличие)"},
+  allRaid={"Raid overview","Весь рейд"}, taskInvite={"Invite sent","Приглашение"},
+  tip_taskInvite={"Mark that you sent a summon invitation. This is a manual declaration, not verified acceptance or arrival.","Отметьте отправленное приглашение. Это ручная отметка, не подтверждение принятия или прибытия."},
+  taskArrived={"Mark done","Завершить"},
+  taskRetry={"Retry / release","Повтор / освободить"},
+  taskInvited={"Invite pending","Ожидает принятия"},
+  taskInviteObserved={"Recipient confirms prompt","Получен запрос призыва"},taskInviteEnded={"Prompt ended; verify arrival","Проверить прибытие"},
+  taskHSRequest={"Request HS","Запрос HS"},
+  tip_taskHSRequest={"Record an HS request for this member without claiming to know their inventory.","Запишите запрос HS для игрока, не утверждая, что знаете его сумки."},
+  taskHSClaim={"Claim HS","Взять HS"}, tip_taskHSClaim={"Reserve this explicit HS request for yourself.","Возьмите этот явный запрос HS на себя."},
+  taskHSRelease={"Release HS","Освободить HS"},tip_taskHSRelease={"Release your claimed HS request.","Освободите взятый вами запрос HS."},
+  taskHSDone={"HS done","HS готов"},tip_taskHSDone={"Manually close an HS request without marking the player's inventory as confirmed.","Закройте запрос HS вручную, не подтверждая наличие камня в сумках."},
+  taskHSCancel={"Cancel HS","Отменить HS"},tip_taskHSCancel={"Cancel an open or owned HS request.","Отмените свободный или взятый вами запрос HS."},
+  taskGroups={"My HS groups","Мои группы HS"},taskAllShort={"All","Все"},
+  tip_taskGroups={"Click each raid subgroup to toggle responsibility. All means unreserved support; explicit group assignments and claims take priority.","Нажмите каждую группу для переключения ответственности. Все — помощь без резерва; назначения и явные запросы имеют приоритет."},
+  taskSSOther={"Active by other","Активен: другой"},taskSSUnknownSource={"Active, caster ?","Активен, варлок ?"},
+  taskSSOwn={"Active by assigned","Активен: назначенный"}, taskSSCooldown={"Caster on CD","Варлок на КД"},taskSSBackup={"Backup","Резерв"},
+  taskPortalProvider={"I'll provide portal","Я создам портал"},tip_taskPortalProvider={"Declare portal responsibility; this does not cast it. The budget adds its estimated cost without assuming every summon uses the portal.","Объявите ответственность за портал, без применения. В расчёт добавляется оценка стоимости, не предполагается замена всех саммонов."},
+  portalUnknown={"Unknown","Неизвестно"},portalUnlearned={"Not learned","Не изучен"},
+  portalProviders={"Portal providers","Порталы"}, taskUtilityTab={"Utility","Утилита"},taskUtility={"My utility","Моя утилита"},tip_taskUtility={"Cycle an optional raid duty. Imp uses a subgroup; control duties use a raid target mark. Assignment only.","Выберите опциональную задачу. Бес — подгруппа; контроль — метка цели. Только назначение."},
+  taskMark={"Group / mark","Группа / метка"},tip_taskMark={"Cycle 1–8 or unset. This is a declared group or raid mark, not a game target change.","Переключите 1–8 или без выбора. Это назначенная группа или метка, а не смена игровой цели."},
+  utility_none={"No duty","Без задачи"},utility_imp={"Imp / Blood Pact","Бес / Кровавый союз"},utility_banish={"Banish","Изгнание"},
+  utility_spelllock={"Spell Lock","Запрет чар"},utility_devour={"Devour Magic","Пожирание магии"},utility_fear={"Fear","Страх"},
+  readySSOnCD={"Assigned SS caster on CD","Назначенный SS на КД"},readySSCDUnknown={"SS caster CD unknown","КД варлока SS неизвестен"},
+  readySSOther={"SS covered by another caster","SS наложен другим варлоком"},
+  readyRequiredCurse={"Required curse unassigned","Не назначено нужное проклятие"},
+  readyPortalConflict={"Multiple portal providers","Несколько создателей портала"},readyPortalUnavailable={"Planned portal unavailable","Назначенный портал недоступен"},
+  readyUtilityConflict={"Overlapping utility duties","Совпадение задач контроля"},
+  readyWarlockShort={"Warlocks short on shards","Варлокам не хватает осколков"},readyHSRequests={"Explicit HS requests","Запросы HS"},readyUnallocatedHS={"HS without assigned worker","HS без исполнителя"},
+  budgetPortal={"Portal reagent estimate","Реагенты портала"},budgetOwn={"My shard plan","Мои осколки"},budgetPerLock={"Per-warlock plan","Расчёт по варлокам"},
+  roleTank={"Tank","Танк"},roleHealer={"Healer","Лекарь"},roleDamage={"Damage","Боец"}, roleUnknown={"Role unknown","Роль неизвестна"},
+  taskAssigned={"Assigned","Назначен"},taskNoWork={"No confirmed tasks","Нет подтверждённых задач"},
+  taskGroupFilter={"My tasks only","Только мои задачи"},taskRosterAll={"Select player","Выбрать игрока"},
+  tip_taskRosterAll={"Choose a player from the scrollable list. Selecting a row never changes the game target.","Выберите игрока из прокручиваемого списка. Выбор строки не меняет игровую цель."},
+  taskRosterClose={"Back to tasks","Назад к задачам"},
+}
+for k,v in pairs(newLocales) do en[k],ru[k]=v[1],v[2] end
+R.requiredCurseKeys={elements="requireElements",recklessness="requireRecklessness",weakness="requireWeakness",tongues="requireTongues",exhaustion="requireExhaustion"}
 R.locales = {en=en, ru=ru}
 function R.lang()
   local v = R.db and R.db.language

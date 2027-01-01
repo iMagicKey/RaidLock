@@ -68,7 +68,7 @@ function R.previewModel()
     {"Frostmage","MAGE",-1,-1,-1,"none",-1},{"Swiftblade","ROGUE",0,-1,-1,"none",now+35}}
   for i,d in ipairs(data) do
     local id="Player-1-"..string.format("%08X",i)
-    m.members[id]={id=id,name=d[1],class=d[2],connected=true,subgroup=i<=3 and 1 or 2}
+    m.members[id]={id=id,name=d[1],class=d[2],connected=true,subgroup=i<=3 and 1 or 2,role=i==3 and "TANK" or i==4 and "HEALER" or "DAMAGER"}
     if d[3]>=0 then
       M.state(m,id,{t=now,hs=d[3],ss=d[4],shards=d[5],hcd=d[7],scd=d[2]=="WARLOCK" and now+1400 or -1,curse=d[6]},now)
     end
@@ -79,14 +79,21 @@ end
 local function coordView(model,now)
   if R.demo then
     local a="Player-1-00000001"; local b="Player-1-00000002"; local c="Player-1-00000005"
-    return {summons={{id=c,name="Frostmage",claimedBy=b,claimName="Shadowweaver",t=now-20}},hsClaims={{id=a,name="Felcaster",group=1},{id=b,name="Shadowweaver",group=2}},ssPlans={{id=a,name="Felcaster",target="Player-1-00000004",targetName="Lightpriest",observed=true}},myHSGroup=1,hsMissingGroups={},hsMine={{id="Player-1-00000003",name="Ironwall",class="WARRIOR"}},hsConflict=false}
+    return {summons={{id=c,name="Frostmage",claimedBy=b,claimName="Shadowweaver",t=now-20}},
+      hsRequests={{id=c,name="Frostmage",class="MAGE",role="DAMAGER",requestOnly=true,t=now-5}},
+      hsClaims={{id=a,name="Felcaster",group=1,groups={1,3},mask=5},{id=b,name="Shadowweaver",group=2,groups={2},mask=2}},
+      ssPlans={{id=a,name="Felcaster",target="Player-1-00000004",targetName="Lightpriest",observed=true,status="own",expires=now+1480,cd=now+1400}},
+      myHSGroup=0,myHSMask=5,mySSTarget="Player-1-00000004",hsMissingGroups={},
+      hsMine={{id="Player-1-00000003",name="Ironwall",class="WARRIOR",role="TANK"},{id=c,name="Frostmage",class="MAGE",role="DAMAGER",requestOnly=true}},
+      hsConflict=false,portals={{id=b,name="Shadowweaver",cd=0,cost=5,assigned=true}},utilities={{id=a,name="Felcaster",utility="imp",mark=1}},
+      myPortal=false,myUtility="imp",myMark=1,previewMe=a,plans={[a]={reserve=3,mask=5},[b]={reserve=4,mask=2}},hsWork={[a]=2,[b]=1},hsUnallocated=0}
   end
   return R.Coord and R.Coord.view and R.Coord.view(model,now) or nil
 end
 local function readyView(model,now,coord)
   return R.Ready and R.Ready.view and R.Ready.view(model,now,coord) or nil
 end
-local function taskLink(page) return function() R.openTasks(page) end end
+local function taskLink(page,id) return function() R.openTasks(page,id) end end
 local function budgetText(b)
   if not b then return "?" end
   local available=b.reported==0 and "?" or (b.reported and b.totalLocks and b.reported<b.totalLocks and "~" or "")..tostring(b.available or "?")
@@ -101,10 +108,147 @@ local function readyReason(ready)
   if ready and ready.reason=="manualReady" then return "manualReadyStatus" end
   return "readyCheckStatus"
 end
+local roleKeys={TANK="roleTank",HEALER="roleHealer",DAMAGER="roleDamage"}
+local function roleText(r) return R.L(roleKeys[r and r.role] or "roleUnknown") end
+local function ssPlanText(p,now)
+  if p.status=="own" then return R.L("taskSSOwn") end
+  if p.status=="other" then return R.L("taskSSOther") end
+  if p.status=="activeUnknown" then return R.L("taskSSUnknownSource") end
+  if p.status=="missing" then return p.cd and p.cd>now and R.L("taskSSCooldown").." "..timer(p.cd,now) or R.L("taskPending") end
+  return "?"
+end
+local function portalText(p,now)
+  if p.cd==-2 then return R.L("portalUnlearned") end
+  if p.cd==nil or p.cd<0 then return "?" end
+  return (not R.demo and R.inCombat() and "~" or "")..timer(p.cd,now)
+end
+local function utilityIcon(u) return nativeIcon(u=="imp" and "pet" or u) end
+local function ownRows(model,now,compact,coord,ready,v)
+  local d=R.db;local rows={};local me=coord and coord.previewMe or R.me
+  local p=M.fresh(model,me,now);local mine=coord and coord.hsMine or {};local requests=coord and coord.hsRequests or {}
+  local hsTip=R.L("missing")..": "..#v.missing.."\n"..R.L("hsRequestCount")..": "..#requests.."\n"..R.L("unknown")..": "..#v.unknown
+  if ready and ready.active and d.showReadiness then
+    local issues=ready.issues or {}
+    add(rows,R.L(readyReason(ready)),tostring(#issues),COL.purple,#issues==0 and COL.green or COL.gold,nativeIcon("ready"),R.L("tip_tasks"),taskLink("ready"))
+    if not compact and d.readyExpand then
+      for i=1,math.min(3,#issues) do local r=issues[i];add(rows,R.L(r.key),issueText(r.detail),COL.white,personalColor(r.status),r.icon,R.L(r.key),taskLink("ready")) end
+      if #issues>3 then add(rows,R.L("readyIssues"),"+"..(#issues-3),COL.dim,COL.gold,nil,R.L("tip_tasks"),taskLink("ready")) end
+    end
+  end
+  if d.showMissing or d.showUnknown or d.showReady or d.showHSCD then
+    local showList={}
+    if d.showMissing then
+      if d.myOnlyHS and coord then for _,r in ipairs(mine) do showList[#showList+1]=r end
+      else
+        local seen={};for _,r in ipairs(v.missing) do showList[#showList+1]=r;seen[r.id]=true end
+        for _,r in ipairs(requests) do if not seen[r.id] then showList[#showList+1]={id=r.id,name=r.name,class=r.class,role=r.role,requestOnly=true};seen[r.id]=true end end
+        local rank={TANK=1,HEALER=2,DAMAGER=3}
+        table.sort(showList,function(a,b)
+          local x=rank[model.members[a.id] and model.members[a.id].role] or 4;local y=rank[model.members[b.id] and model.members[b.id].role] or 4
+          if d.prioritizeRoles and x~=y then return x<y end;return a.name<b.name
+        end)
+      end
+    end
+    local count=#showList
+    if d.showMissing or d.showUnknown and #v.unknown>0 then
+      local detail=tostring(count)..(d.showUnknown and #v.unknown>0 and " / ?"..#v.unknown or "")
+      add(rows,R.L("HSTasks"),detail,COL.purple,count>0 and COL.gold or #v.unknown>0 and COL.dim or COL.green,nativeIcon("hs"),hsTip,taskLink("assignments"))
+      if not compact then
+        for i=1,math.min(count,3) do local r=showList[i]
+          add(rows,r.name,r.requestOnly and R.L("hsRequested") or "- HS",classColor(r.class),r.requestOnly and COL.gold or COL.red,nil,roleText(model.members[r.id]).."\n"..R.L(r.requestOnly and "hsRequestCount" or "demand"),taskLink("assignments",r.id))
+        end
+        if count>3 then add(rows,R.L("HSTasks"),"+"..(count-3),COL.dim,COL.gold,nil,hsTip,taskLink("assignments")) end
+      end
+    end
+    if not compact and d.showUnknown and d.unknownExpanded then
+      for _,r in ipairs(v.unknown) do add(rows,r.name,"?",classColor(r.class),COL.dim,nil,R.L("noAddon")) end
+    end
+    if not compact and d.showReady then
+      for _,r in ipairs(v.held) do if not (d.showHSCD and r.p and r.p.hcd>now) then add(rows,r.name,"HS",classColor(r.class),COL.green,nil,R.L("ownBags")) end end
+      for _,r in ipairs(v.given) do add(rows,r.name,"~ HS",classColor(r.class),COL.gold,nil,R.L("issued")) end
+    end
+    if d.showHSCD then
+      if compact then if #v.cooldowns>0 then add(rows,"HS "..R.L("cd"),tostring(#v.cooldowns),COL.purple,COL.gold,nativeIcon("hs"),R.L("tip_showHSCD"),taskLink("assignments")) end
+      else for _,r in ipairs(v.cooldowns) do add(rows,r.name,timer(r.p.hcd,now),classColor(r.class),COL.gold,nativeIcon("hs"),R.L("ownBags")) end end
+    end
+  end
+  if d.showSS then
+    local ownPlan
+    for _,q in ipairs(coord and coord.ssPlans or {}) do if q.id==me then ownPlan=q;break end end
+    local restricted=not R.demo and R.auraRestricted()
+    local earliest=v.ss[1];for _,r in ipairs(v.ss) do if r.aura.expires<(earliest and earliest.aura.expires or math.huge) then earliest=r end end
+    if compact then
+      local label=earliest and ((earliest.stale or restricted) and "~" or "")..timer(earliest.aura.expires,now) or "?"
+      add(rows,"SS",label,COL.purple,earliest and COL.purple or COL.dim,nativeIcon("ss"),R.L("tip_showSS"),taskLink("assignments"))
+    else
+      -- Active targets, not a duplicate plan ledger. Preserve name and timer.
+      for i=1,math.min(3,#v.ss) do local r=v.ss[i];local a=r.aura;local caster=a.source and model.members[a.source]
+        add(rows,"SS: "..r.name,((r.stale or restricted) and "~" or "")..timer(a.expires,now),classColor(r.class),a.expires-now<120 and COL.gold or COL.purple,nativeIcon("ss"),R.L(a.direct and "visible" or "observed")..(caster and "\n"..caster.name or ""),taskLink("assignments",r.id))
+      end
+      if #v.ss>3 then add(rows,"SS","+"..(#v.ss-3),COL.dim,COL.purple,nativeIcon("ss"),R.L("tip_showSS"),taskLink("assignments")) end
+      if #v.ss==0 then add(rows,"SS","?",COL.purple,COL.dim,nativeIcon("ss"),R.L(restricted and "noSSRestricted" or "noSS"),taskLink("assignments")) end
+      if d.showSSPlans and ownPlan and (ownPlan.status=="missing" or ownPlan.status=="unknown") then
+        local tip=ssPlanText(ownPlan,now)..(ownPlan.backup and "\n"..R.L("taskSSBackup")..": "..ownPlan.backup.name or "")
+        local right=ownPlan.cd and ownPlan.cd>now and timer(ownPlan.cd,now) or ownPlan.status=="missing" and R.L("taskPending") or "?"
+        add(rows,ownPlan.targetName,right,COL.purple,COL.gold,nativeIcon("ss"),tip,taskLink("assignments",ownPlan.target))
+      end
+    end
+  end
+  if d.showSSPlans and not d.showSS then
+    for _,q in ipairs(coord and coord.ssPlans or {}) do if q.id==me then
+      add(rows,q.targetName,q.cd and q.cd>now and timer(q.cd,now) or ssPlanText(q,now),COL.purple,COL.gold,nativeIcon("ss"),ssPlanText(q,now),taskLink("assignments",q.target));break
+    end end
+  end
+  if d.showSSCD then
+    if compact then add(rows,"SS "..R.L("cd"),timer(p and p.scd,now),COL.purple,COL.gold,nativeIcon("ss"),R.L("tip_showSSCD"),taskLink("assignments"))
+    else for _,r in ipairs(v.locks) do add(rows,r.name,timer(r.p and r.p.scd,now),classColor(r.class),COL.dim,nativeIcon("ss"),R.L("tip_showSSCD")) end end
+  end
+  if d.showCurses then
+    local id=p and p.curse or (not R.demo and d.curse) or "none";local noDuty=not R.demo and d.noCurseDuty
+    local conflict=(v.conflicts[id] or 0)>1
+    local missing={};for k,flag in pairs(R.requiredCurseKeys) do if d[flag] and not v.conflicts[k] then missing[#missing+1]=R.curseShort(k) end end;table.sort(missing)
+    local text=noDuty and R.L("utility_none") or R.curseShort(id)
+    local hint=R.L("curseHint").."\n"..R.curseName(id)..(#missing>0 and "\n"..R.L("readyRequiredCurse")..": "..table.concat(missing,", ") or "")
+    add(rows,R.L("assign"),(conflict or #missing>0) and "! "..text or text,COL.purple,(conflict or #missing>0) and COL.gold or COL.white,R.curseIcon(id),hint,function() R.openOptions("curses") end)
+  end
+  local budget=ready and ready.budget
+  if d.showBudget or d.showStock and d.stockShards then
+    local avail=budget and budget.personalAvailable or p and p.shards
+    local need=budget and (budget.personalNeeded or budget.personalReserve)
+    local available=avail and avail>=0 and tostring(avail) or "?"
+    local total=d.showBudget and need and available.." / "..need or available
+    local hint=R.L("tip_shardReserve")..(budget and "\n"..R.L("shardBudget")..": "..budgetText(budget) or "")
+    add(rows,R.L("budgetOwn"),total,COL.purple,budget and budget.personalShort and budget.personalShort>0 and COL.red or COL.white,nativeIcon("shard"),hint,taskLink("ready"))
+  end
+  if d.showStock and not d.stockShards and not d.stockExpanded and (d.stockHS or d.stockSS) then
+    local x={};for _,k in ipairs({"hs","ss"}) do if d[k=="hs" and "stockHS" or "stockSS"] then x[#x+1]=p and p[k]>=0 and tostring(p[k]) or "?" end end
+    add(rows,R.L("stockShort"),table.concat(x," / "),COL.purple,COL.white,nativeIcon("hs"),R.L("stockHint"),taskLink("ready"))
+  end
+  if d.showStock and d.stockExpanded and not compact then
+    for _,r in ipairs(v.locks) do
+      local counts={}
+      for _,k in ipairs({"shards","hs","ss"}) do if d[k=="shards" and "stockShards" or k=="hs" and "stockHS" or "stockSS"] then counts[#counts+1]=r.p and r.p[k]>=0 and tostring(r.p[k]) or "?" end end
+      add(rows,r.name,table.concat(counts," / "),classColor(r.class),COL.white,nil,R.L("stockHint"),taskLink("ready"))
+    end
+  end
+  if d.showSummons and coord and #(coord.summons or {})>0 then
+    local work=0;for _,r in ipairs(coord.summons) do if r.claimedBy==me or not r.claimedBy then work=work+1 end end
+    add(rows,R.L("summonQueue"),work.." / "..#coord.summons,COL.purple,COL.gold,nativeIcon("summon"),R.L("tip_tasks"),taskLink("summons"))
+  end
+  if d.showPortal and coord then for _,r in ipairs(coord.portals or {}) do if r.assigned and (r.id==me or #(coord.summons or {})>0) then
+    add(rows,R.L("showPortal"),portalText(r,now),COL.purple,r.cd==0 and COL.green or COL.gold,nativeIcon("portal"),r.name.."\n"..R.L("tip_showPortal"),taskLink("utility"));break
+  end end end
+  if d.showUtility and coord then for _,r in ipairs(coord.utilities or {}) do if r.id==me then
+    add(rows,R.L("utility_"..r.utility),r.mark>0 and tostring(r.mark) or "-",COL.purple,COL.white,utilityIcon(r.utility),R.L("tip_taskUtility"),taskLink("utility"));break
+  end end end
+  if d.showSessionStats and not compact and ready and ready.stats then add(rows,R.L("sessionStats"),"+"..ready.stats.gained.." / -"..ready.stats.spent,COL.purple,COL.dim,nativeIcon("stats"),R.L("tip_tasks"),taskLink("ready")) end
+  return rows,v
+end
 function R.makeRows(model,now,compact,coord,ready)
   local v=M.view(model,now);local d=R.db;local rows={}
   if coord==nil then coord=coordView(model,now) end
   if ready==nil then ready=readyView(model,now,coord) end
+  if d.showMyTasks and (R.isLock or R.demo) then return ownRows(model,now,compact,coord,ready,v) end
   if d.showMissing or d.showReady or d.showUnknown or d.showHSCD then
     local has=#v.held+#v.given
     local total=string.format("%d/%d",has,v.count)
@@ -203,6 +347,9 @@ function R.makeRows(model,now,compact,coord,ready)
       local count=#(coord.summons or {})
       if count>0 then add(rows,R.L("summonQueue"),tostring(count),COL.purple,COL.gold,nativeIcon("summon"),R.L("tip_tasks"),taskLink("summons")) end
     end
+    if d.showMissing and #(coord.hsRequests or {})>0 then
+      add(rows,R.L("hsRequests"),tostring(#coord.hsRequests),COL.purple,COL.gold,nativeIcon("hs"),R.L("hsRequestCount"),taskLink("assignments"))
+    end
     if d.showHSAssignments then
       local mine=#(coord.hsMine or {});local groups=#(coord.hsMissingGroups or {})
       if mine>0 or groups>0 or coord.hsConflict then
@@ -214,6 +361,9 @@ function R.makeRows(model,now,compact,coord,ready)
       local count,conflicts=#coord.ssPlans,0;for _,p in ipairs(coord.ssPlans) do if p.conflict then conflicts=conflicts+1 end end
       add(rows,R.L("ssPlans"),(conflicts>0 and "! " or "")..tostring(count),COL.purple,conflicts>0 and COL.gold or COL.dim,nativeIcon("ss"),R.L("tip_taskSSPlan"),taskLink("assignments"))
     end
+  end
+  if coord and d.showPortal then
+    for _,r in ipairs(coord.portals or {}) do if r.assigned then add(rows,R.L("showPortal"),portalText(r,now),COL.purple,COL.gold,nativeIcon("portal"),r.name,taskLink("utility")) end end
   end
   if ready then
     local issues=ready.issues or {};local budget=ready.budget
@@ -368,6 +518,9 @@ function R.render()
   if not R.hud or not R.db then return end
   local f=R.hud;local d=R.db
   local allowed=R.hudAllowed()
+  if not R.demo and not allowed and not (R.tasks and R.tasks:IsShown()) then
+    f:Hide();if R.refreshHUDStatus then R.refreshHUDStatus() end;return
+  end
   local model=R.demo and R.previewModel() or R.model
   local now=R.now();local coord=coordView(model,now);local ready=readyView(model,now,coord)
   if R.tasks and R.tasks:IsShown() then R.refreshTasks(model,now,coord,ready) end
@@ -400,13 +553,13 @@ function R.render()
 end
 -- Each page has a focused set of controls; no long undifferentiated list.
 local sections={
-  {id="hs",key="sectionHS",iconKey="hs",checks={"showMissing","showUnknown","unknownExpanded","showReady","showHSCD"}},
+  {id="hs",key="sectionHS",iconKey="hs",checks={"showMissing","showUnknown","unknownExpanded","showReady","showHSCD","parseHSChat","myOnlyHS","prioritizeRoles"}},
   {id="ss",key="sectionSS",iconKey="ss",checks={"showSS","showSSCD"}},
   {id="stock",key="sectionStock",iconKey="shard",checks={"showStock","stockExpanded","stockShards","stockHS","stockSS"}},
-  {id="curses",key="sectionCurses",iconKey="curse",checks={"showCurses","curseExpanded"}},
-  {id="coord",key="sectionCoord",iconKey="summon",checks={"showSummons","showHSAssignments","showSSPlans","parseSummonChat"}},
+  {id="curses",key="sectionCurses",iconKey="curse",checks={"showCurses","curseExpanded","noCurseDuty"}},
+  {id="coord",key="sectionCoord",iconKey="summon",checks={"showSummons","showHSAssignments","showSSPlans","parseSummonChat","showPortal","showUtility"}},
   {id="ready",key="sectionReady",iconKey="ready",checks={"showReadiness","readyExpand","afterWipe","showBudget","showPet","expectSacrifice","showSessionStats"}},
-  {id="display",key="sectionDisplay",checks={"showSolo","showParty","showRaid","showNonWarlock","locked","compactCombat"}},
+  {id="display",key="sectionDisplay",checks={"showSolo","showParty","showRaid","showNonWarlock","locked","compactCombat","showMyTasks"}},
   {id="sync",key="sectionSync",checks={"share"}},
 }
 R.optionSections=sections
@@ -417,6 +570,10 @@ local function addIcon(b,icon,size)
 end
 local function toggleSetting(k)
   R.db[k]=not R.db[k]
+  if k=="noCurseDuty" then
+    if R.db[k] then R.db.curse="none" end
+    R.sample(true);if R.Coord then R.Coord.resync(true) end
+  end
   if k=="share" then
     R.queue={}
     if R.db.share then R.resync();if R.Coord and R.Coord.resync then R.Coord.resync(true) end
@@ -429,8 +586,9 @@ local function toggleSetting(k)
   R.render();R.refreshOptions()
 end
 function R.selectCurse(id)
-  if R.demo or not R.isLock or not R.curseByID[id] then return end
-  R.db.curse=id;R.sample(true);R.render();R.refreshOptions()
+  if R.demo or not R.isLock or not R.curseByID[id] or R.curseLearned and R.curseLearned(id)==false then return end
+  if id~="none" then R.db.noCurseDuty=false end
+  R.db.curse=id;R.sample(true);if R.Coord then R.Coord.resync(true) end;R.render();R.refreshOptions()
 end
 function R.refreshHUDStatus()
   local f=R.options;if not f or not f.hudStatus or not f.toggle then return end
@@ -479,28 +637,35 @@ function R.createOptions()
   local p=f.pages.display
   f.lang=button(p,"",436,27,function()
     local l=R.db.language;R.db.language=l=="auto" and "en" or l=="en" and "ru" or "auto";R.refreshOptions();R.render()
-  end);f.lang:SetPoint("TOPLEFT",12,-229);f.lang.tipKey="tip_language";f.lang.label:SetJustifyH("LEFT");f.lang.label:SetPoint("TOPLEFT",8,-1)
-  f.scaleLabel=font(p,12);f.scaleLabel:SetPoint("TOPLEFT",16,-268)
-  f.scaleMinus=button(p,"-",30,27,function() R.db.scale=math.max(.65,R.db.scale-.1);R.position();R.render();R.refreshOptions() end);f.scaleMinus:SetPoint("TOPRIGHT",-48,-262);f.scaleMinus.tipKey="tip_scale"
-  f.scalePlus=button(p,"+",30,27,function() R.db.scale=math.min(1.6,R.db.scale+.1);R.position();R.render();R.refreshOptions() end);f.scalePlus:SetPoint("TOPRIGHT",-12,-262);f.scalePlus.tipKey="tip_scale"
-  f.reset=button(p,"",214,27,R.resetHUD);f.reset:SetPoint("TOPLEFT",12,-302);f.reset.tipKey="tip_reset"
-  f.minimapReset=button(p,"",214,27,function() R.db.minimapAngle=R.defaults.minimapAngle;R.positionMinimap() end);f.minimapReset:SetPoint("TOPLEFT",234,-302);f.minimapReset.tipKey="tip_minimapReset"
-  f.autoVisibility=button(p,"",436,27,R.resetAutomaticHUD);f.autoVisibility:SetPoint("TOPLEFT",12,-334);f.autoVisibility.tipKey="tip_useAutoVisibility"
+  end);f.lang:SetPoint("TOPLEFT",12,-253);f.lang.tipKey="tip_language";f.lang.label:SetJustifyH("LEFT");f.lang.label:SetPoint("TOPLEFT",8,-1)
+  f.scaleLabel=font(p,12);f.scaleLabel:SetPoint("TOPLEFT",16,-290)
+  f.scaleMinus=button(p,"-",30,27,function() R.db.scale=math.max(.65,R.db.scale-.1);R.position();R.render();R.refreshOptions() end);f.scaleMinus:SetPoint("TOPRIGHT",-48,-284);f.scaleMinus.tipKey="tip_scale"
+  f.scalePlus=button(p,"+",30,27,function() R.db.scale=math.min(1.6,R.db.scale+.1);R.position();R.render();R.refreshOptions() end);f.scalePlus:SetPoint("TOPRIGHT",-12,-284);f.scalePlus.tipKey="tip_scale"
+  f.reset=button(p,"",214,27,R.resetHUD);f.reset:SetPoint("TOPLEFT",12,-315);f.reset.tipKey="tip_reset"
+  f.minimapReset=button(p,"",214,27,function() R.db.minimapAngle=R.defaults.minimapAngle;R.positionMinimap() end);f.minimapReset:SetPoint("TOPLEFT",234,-315);f.minimapReset.tipKey="tip_minimapReset"
+  f.autoVisibility=button(p,"",436,27,R.resetAutomaticHUD);f.autoVisibility:SetPoint("TOPLEFT",12,-347);f.autoVisibility.tipKey="tip_useAutoVisibility"
 
   p=f.pages.curses
-  f.curseLabel=font(p,12);f.curseLabel:SetPoint("TOPLEFT",12,-108);f.curseLabel:SetPoint("TOPRIGHT",-12,-108);f.curseLabel:SetWordWrap(false);textColor(f.curseLabel,COL.purple)
+  f.curseLabel=font(p,12);f.curseLabel:SetPoint("TOPLEFT",12,-133);f.curseLabel:SetPoint("TOPRIGHT",-12,-133);f.curseLabel:SetWordWrap(false);textColor(f.curseLabel,COL.purple)
   local i=0
   for _,entry in ipairs(R.curses) do
     if entry.id=="none" or entry.exclusive then
-      local id=entry.id;local b=button(p,"",214,42,function() R.selectCurse(id) end)
-      b:SetPoint("TOPLEFT",12+(i%2)*222,-130-math.floor(i/2)*48)
+      local id=entry.id;local b=button(p,"",214,35,function() R.selectCurse(id) end)
+      b:SetPoint("TOPLEFT",12+(i%2)*222,-153-math.floor(i/2)*39)
       addIcon(b,id~="none" and R.curseIcon(id) or nil,22);b.label:SetWordWrap(true)
       if id=="none" then b.label:ClearAllPoints();b.label:SetPoint("TOPLEFT",8,-1);b.label:SetPoint("BOTTOMRIGHT",-6,1) end
       f.curseButtons[id]=b;i=i+1
     end
   end
+  f.requireTitle=font(p,11);f.requireTitle:SetPoint("TOPLEFT",12,-275);textColor(f.requireTitle,COL.purple)
+  f.requireButtons={};local j=0
+  for _,c in ipairs(R.curses) do if c.exclusive then
+    local id,key=c.id,R.requiredCurseKeys[c.id]
+    local b=button(p,"",140,26,function() toggleSetting(key) end);b:SetPoint("TOPLEFT",12+(j%3)*148,-294-math.floor(j/3)*31)
+    addIcon(b,R.curseIcon(id),16);b.tipKey="tip_requiredCurses";f.requireButtons[id]=b;j=j+1
+  end end
   p=f.pages.coord
-  f.tasksBtn=button(p,"",436,34,function() f:Hide();R.openTasks() end);f.tasksBtn:SetPoint("TOPLEFT",12,-171);f.tasksBtn.tipKey="tip_tasks";addIcon(f.tasksBtn,nativeIcon("summon"),23)
+  f.tasksBtn=button(p,"",436,34,function() f:Hide();R.openTasks() end);f.tasksBtn:SetPoint("TOPLEFT",12,-231);f.tasksBtn.tipKey="tip_tasks";addIcon(f.tasksBtn,nativeIcon("summon"),23)
   p=f.pages.ready
   local function valueCycle(key,values,delta)
     local i=1;for j,v in ipairs(values) do if R.db[key]==v then i=j;break end end
@@ -514,7 +679,7 @@ function R.createOptions()
     if icon then addIcon(label,icon,18) end
     return label
   end
-  f.reserve=spinner("shardReserve",-256,function(delta) R.db.shardReserve=math.max(0,math.min(100,(tonumber(R.db.shardReserve) or 0)+delta));R.render();R.refreshOptions() end,nativeIcon("shard"))
+  f.reserve=spinner("shardReserve",-256,function(delta) R.db.shardReserve=math.max(0,math.min(40,(tonumber(R.db.shardReserve) or 0)+delta));if R.Coord then R.Coord.resync(true) end;R.render();R.refreshOptions() end,nativeIcon("shard"))
   f.pet=spinner("expectPet",-289,function(delta) valueCycle("expectPet",{"any","none","imp","voidwalker","sayaad","felhunter","felguard"},delta) end,nativeIcon("pet"))
   f.imbue=spinner("expectImbue",-322,function(delta) valueCycle("expectImbue",{"none","firestone","spellstone"},delta) end,nativeIcon("firestone"))
   p=f.pages.sync
@@ -523,7 +688,7 @@ function R.createOptions()
 
   f.audit=button(f,"",162,27,function() f:Hide();R.openIconAudit() end);f.audit:SetPoint("TOPLEFT",14,-383);f.audit.tipKey="tip_iconAudit"
   f.toggle=button(f,"",162,27,R.toggleHUD);f.toggle:SetPoint("TOPLEFT",14,-453);f.toggle.tipKey="tip_toggleHUD"
-  f.preview=button(f,"",130,27,function() R.demo=not R.demo;R.render();R.refreshOptions() end);f.preview:SetPoint("TOPLEFT",186,-453);f.preview.tipKey="tip_demo"
+  f.preview=button(f,"",130,27,function() R.demo=not R.demo;R.demoReady=false;R.render();R.refreshOptions() end);f.preview:SetPoint("TOPLEFT",186,-453);f.preview.tipKey="tip_demo"
   f.hudStatus=font(f,11);f.hudStatus:SetPoint("TOPLEFT",326,-457);f.hudStatus:SetPoint("TOPRIGHT",-14,-457);f.hudStatus:SetWordWrap(true)
   f.beta=font(f,10);f.beta:SetPoint("BOTTOMRIGHT",-14,6);textColor(f.beta,COL.dim)
   -- Settings closure never changes the HUD or preview mode. The X on the HUD,
@@ -553,10 +718,18 @@ function R.refreshOptions()
   f.curseLabel:SetText(R.L("assign")..": "..(R.isLock and R.curseName(R.db.curse) or R.L("notLock")))
   for id,b in pairs(f.curseButtons) do
     local label=R.curseName(id)
-    b.selected=R.isLock and R.db.curse==id;buttonBorder(b,false)
+    b.selected=R.isLock and R.db.curse==id and not R.db.noCurseDuty;buttonBorder(b,false)
     b.label:SetText(label);textColor(b.label,(not R.isLock or R.demo) and COL.dim or b.selected and COL.green or COL.white)
-    b.tip=label.."\n"..R.L(R.demo and "taskPreview" or R.isLock and "tip_curseSelect" or "notLock")
+    local learned=not R.curseLearned or R.curseLearned(id)~=false
+    b:SetEnabled(not R.demo and R.isLock and learned)
+    b.tip=label.."\n"..R.L(not learned and "portalUnlearned" or R.demo and "taskPreview" or R.isLock and "tip_curseSelect" or "notLock")
+    if not learned then textColor(b.label,COL.dim) end
     if b.icon and id~="none" then local icon=R.curseIcon(id);if icon then b.icon:SetTexture(icon);b.icon:Show() else b.icon:Hide() end end
+  end
+  f.requireTitle:SetText(R.L("requiredCurses"))
+  for id,b in pairs(f.requireButtons) do
+    b.selected=R.db[R.requiredCurseKeys[id]];buttonBorder(b,false);b.label:SetText(R.curseShort(id));textColor(b.label,b.selected and COL.green or COL.dim)
+    b.icon:SetTexture(R.curseIcon(id))
   end
   f.preview.label:SetText(R.L("demo")..(R.demo and " [x]" or ""));f.reset.label:SetText(R.L("reset"));f.minimapReset.label:SetText(R.L("minimapReset"));f.syncBtn.label:SetText(R.L("sync"))
   f.audit.label:SetText(R.L("iconAudit"));f.tasksBtn.label:SetText(R.L("tasks"));f.autoVisibility.label:SetText(R.L("useAutoVisibility"))
@@ -578,10 +751,10 @@ end
 
 -- Planning cockpit. Each tab has a different small job, but shares the same
 -- selected character. All mutations are explicit clicks on the live roster.
-local taskTabs={{id="summons",key="summonQueue",icon="summon"},{id="assignments",key="sectionCoord",icon="ss"},{id="ready",key="sectionReady",icon="ready"}}
+local taskTabs={{id="assignments",key="HSTasks",icon="hs"},{id="summons",key="summonQueue",icon="summon"},{id="utility",key="taskUtilityTab",icon="pet"},{id="ready",key="sectionReady",icon="ready"}}
 local function taskModel() return R.demo and R.previewModel() or R.model end
 local function targets(model)
-  local t={};for id,m in pairs(model and model.members or {}) do if m.connected~=false then t[#t+1]={id=id,name=m.name or id,class=m.class,subgroup=m.subgroup} end end
+  local t={};for id,m in pairs(model and model.members or {}) do if m.connected~=false then t[#t+1]={id=id,name=m.name or id,class=m.class,subgroup=m.subgroup,role=m.role} end end
   table.sort(t,function(a,b) if a.name==b.name then return a.id<b.id end return a.name<b.name end)
   return t
 end
@@ -606,7 +779,7 @@ end
 local function createTargetControl(parent,y)
   local left=button(parent,"<",32,28,function() chooseTarget(-1) end);left:SetPoint("TOPLEFT",8,y);left.tipKey="tip_taskTarget"
   local next=button(parent,">",32,28,function() chooseTarget(1) end);next:SetPoint("TOPRIGHT",-8,y);next.tipKey="tip_taskTarget"
-  local label=button(parent,"",426,28,function() chooseTarget(1) end);label:SetPoint("TOPLEFT",44,y);label.tipKey="tip_taskTarget"
+  local label=button(parent,"",426,28,function() R.tasks.rosterOpen=true;R.refreshTasks() end);label:SetPoint("TOPLEFT",44,y);label.tipKey="tip_taskTarget"
   label.label:SetWordWrap(false);return label
 end
 local function taskScroll(p,y)
@@ -638,7 +811,7 @@ local function taskButton(parent,key,w,x,y,fn)
 end
 function R.selectTaskPage(id)
   local f=R.tasks;if not f or not f.pages[id] then return end
-  f.selected=id;f.notice=nil
+  f.selected=id;f.notice=nil;f.rosterOpen=false
   for _,tab in ipairs(taskTabs) do
     local selected=tab.id==id;local b=f.tabs[tab.id];b.selected=selected;buttonBorder(b,false);textColor(b.label,selected and COL.green or COL.white)
     if selected then f.pages[tab.id]:Show() else f.pages[tab.id]:Hide() end
@@ -653,26 +826,39 @@ function R.createTasks()
   drag:SetScript("OnDragStart",function() f:StartMoving() end);drag:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
   f.title=font(drag,16);f.title:SetPoint("LEFT",4,0);textColor(f.title,COL.purple)
   f.close=button(f,"X",25,25,function() f:Hide() end);f.close:SetPoint("TOPRIGHT",-7,-7);f.close.tipKey="tip_close"
-  f.tabs={};f.pages={};f.selected="summons";f.targets={};f.buttons={}
+  f.tabs={};f.pages={};f.selected="assignments";f.targets={};f.buttons={}
   for i,tab in ipairs(taskTabs) do
-    local id=tab.id;local b=button(f,"",166,32,function() R.selectTaskPage(id) end);b:SetPoint("TOPLEFT",10+(i-1)*177,-40);addIcon(b,nativeIcon(tab.icon),21);b.tipKey="tip_taskTabs";f.tabs[id]=b
+    local id=tab.id;local b=button(f,"",126,32,function() R.selectTaskPage(id) end);b:SetPoint("TOPLEFT",10+(i-1)*132,-40);addIcon(b,nativeIcon(tab.icon),18);b.label:SetWordWrap(true);b.tipKey="tip_taskTabs";f.tabs[id]=b
     local p=CreateFrame("Frame",nil,f,"BackdropTemplate");bg(p,.34);p:SetPoint("TOPLEFT",10,-80);p:SetSize(520,329);p:Hide();f.pages[id]=p
   end
   local p=f.pages.summons;p.targetControl=createTargetControl(p,-8)
-  for i,key in ipairs({"taskRequest","taskClaim","taskRelease","taskDone","taskCancel"}) do
-    local op=({taskRequest="request",taskClaim="claim",taskRelease="release",taskDone="complete",taskCancel="cancel"})[key]
-    local b=taskButton(p,key,96,8+(i-1)*102,-43,function() taskAction(op,f.target,op~="request" and op~="cancel") end);f.buttons[key]=b
+  for i,key in ipairs({"taskRequest","taskClaim","taskInvite","taskRelease","taskDone","taskCancel"}) do
+    local op=({taskRequest="request",taskClaim="claim",taskInvite="invite",taskRelease="release",taskDone="complete",taskCancel="cancel"})[key]
+    local b=taskButton(p,key,80,8+(i-1)*85,-43,function() taskAction(op,f.target,op~="request" and op~="cancel") end);b.label:SetWordWrap(true);f.buttons[key]=b
   end
   taskScroll(p,-80)
   p=f.pages.assignments;p.targetControl=createTargetControl(p,-8)
-  local left=button(p,"<",32,28,function() chooseHS(-1) end);left:SetPoint("TOPLEFT",8,-43);left.tipKey="tip_taskHSGroup"
-  local right=button(p,">",32,28,function() chooseHS(1) end);right:SetPoint("TOPRIGHT",-8,-43);right.tipKey="tip_taskHSGroup"
-  f.hsGroup=taskButton(p,"taskHSGroup",426,44,-43,function() chooseHS(1) end);addIcon(f.hsGroup,nativeIcon("hs"),18)
-  f.buttons.taskSSPlan=taskButton(p,"taskSSPlan",248,8,-78,function() taskAction("setSSTarget",f.target,true) end)
-  f.buttons.taskClearSS=taskButton(p,"taskClearSS",248,264,-78,function() taskAction("setSSTarget",nil,true) end)
-  taskScroll(p,-115)
+  f.hsGroup=taskButton(p,"taskGroups",176,8,-43,function() taskAction("setHSGroup",0,true) end);f.hsGroup.tipKey="tip_taskGroups"
+  f.groupButtons={}
+  for g=1,8 do local group=g
+    local b=button(p,tostring(g),36,28,function() taskAction("toggleHSGroup",group,true) end);b:SetPoint("TOPLEFT",192+(g-1)*39,-43);b.tipKey="tip_taskGroups";f.groupButtons[g]=b
+  end
+  f.buttons.taskSSPlan=taskButton(p,"taskSSPlan",248,8,-77,function() taskAction("setSSTarget",f.target,true) end)
+  f.buttons.taskClearSS=taskButton(p,"taskClearSS",248,264,-77,function() taskAction("setSSTarget",nil,true) end)
+  for i,key in ipairs({"taskHSRequest","taskHSClaim","taskHSRelease","taskHSDone","taskHSCancel"}) do
+    local op=({taskHSRequest="requestHS",taskHSClaim="claimHS",taskHSRelease="releaseHS",taskHSDone="completeHS",taskHSCancel="cancelHS"})[key]
+    local b=taskButton(p,key,96,8+(i-1)*102,-111,function() taskAction(op,f.target,op~="requestHS" and op~="cancelHS") end);b.label:SetWordWrap(true);f.buttons[key]=b
+  end
+  taskScroll(p,-147)
+  p=f.pages.utility
+  f.portalBtn=taskButton(p,"taskPortalProvider",504,8,-8,function() taskAction("togglePortal",nil,true) end);addIcon(f.portalBtn,nativeIcon("portal"),20)
+  f.utilityBtn=taskButton(p,"taskUtility",330,8,-43,function() taskAction("cycleUtility",nil,true) end)
+  f.markBtn=taskButton(p,"taskMark",166,346,-43,function() taskAction("cycleMark",nil,true) end)
+  taskScroll(p,-80)
   p=f.pages.ready
   f.scanReady=taskButton(p,"taskScanReady",504,8,-8,function() if not R.demo and R.isLock and R.db.showReadiness and R.Ready and R.Ready.startCheck then R.Ready.startCheck(30,true);R.render() end end);taskScroll(p,-44)
+  f.roster=CreateFrame("Frame",nil,f,"BackdropTemplate");bg(f.roster,.98);f.roster:SetPoint("TOPLEFT",10,-80);f.roster:SetSize(520,329)
+  f.roster.back=taskButton(f.roster,"taskRosterClose",504,8,-8,function() f.rosterOpen=false;R.refreshTasks() end);f.roster.back.tipKey="tip_taskRosterAll";taskScroll(f.roster,-44);f.roster:Hide()
   f.noticeText=font(f,11);f.noticeText:SetPoint("TOPLEFT",12,-418);f.noticeText:SetPoint("TOPRIGHT",-12,-418);f.noticeText:SetWordWrap(false);textColor(f.noticeText,COL.gold)
   if UISpecialFrames then tinsert(UISpecialFrames,"RaidLockTasks") end
   f:Hide()
@@ -690,22 +876,47 @@ function R.refreshTasks(model,now,coord,ready)
   local label=R.L("taskTarget")..": "..(selected and selected.name.."  ("..index.."/"..#f.targets..")" or R.L("taskNoTarget"))
   f.pages.summons.targetControl.label:SetText(label);f.pages.assignments.targetControl.label:SetText(label)
   local mode=visibilityContext();local allowed=not R.demo and mode~="solo" and coord~=nil
-  local lock=allowed and R.isLock;local queue,claim=nil,nil
-  if coord then for _,s in ipairs(coord.summons or {}) do if s.id==f.target then queue=s;claim=s.claimedBy;break end end end
-  local enabled={taskRequest=allowed and selected and (R.isLock or selected.id==R.me) and not queue,taskClaim=lock and queue and not claim,taskRelease=lock and queue and claim==R.me,taskDone=lock and queue and (not claim or claim==R.me),taskCancel=allowed and queue and (f.target==R.me or lock and (not claim or claim==R.me)),taskSSPlan=lock and selected,taskClearSS=lock and coord.mySSTarget~=nil}
+  local lock=allowed and R.isLock;local queue,claim,invited=nil,nil,nil
+  if coord then for _,s in ipairs(coord.summons or {}) do if s.id==f.target then queue=s;claim=s.claimedBy;invited=s.invited;break end end end
+  local hs,hclaim
+  if coord then for _,s in ipairs(coord.hsRequests or {}) do if s.id==f.target then hs=s;hclaim=s.claimedBy;break end end end
+  local canRequest=allowed and selected and (R.isLock or selected.id==R.me)
+  local enabled={taskRequest=canRequest and not queue,taskClaim=lock and queue and not claim,taskInvite=lock and queue and claim==R.me and not invited,
+    taskRelease=lock and queue and claim==R.me,taskDone=lock and queue and (not claim or claim==R.me),taskCancel=allowed and queue and (f.target==R.me or lock and (not claim or claim==R.me)),
+    taskSSPlan=lock and selected,taskClearSS=lock and coord.mySSTarget~=nil,
+    taskHSRequest=canRequest and not hs,taskHSClaim=lock and hs and not hclaim,taskHSRelease=lock and hs and hclaim==R.me,
+    taskHSDone=lock and hs and (not hclaim or hclaim==R.me),taskHSCancel=allowed and hs and (f.target==R.me or lock and (not hclaim or hclaim==R.me))}
   for key,b in pairs(f.buttons) do
     b.label:SetText(R.L(key));b:SetEnabled(not not enabled[key]);textColor(b.label,enabled[key] and COL.white or COL.dim)
   end
   f.myHSGroup=coord and coord.myHSGroup or 0
-  f.hsGroup.label:SetText(R.L("taskHSGroup")..": "..(f.myHSGroup>0 and R.L("taskGroup").." "..f.myHSGroup or R.L("taskAllGroups")))
-  textColor(f.hsGroup.label,lock and COL.white or COL.dim);f.hsGroup:SetEnabled(not not lock)
+  local mask=coord and coord.myHSMask or 0
+  f.hsGroup.label:SetText(R.L("taskGroups")..": "..(mask==0 and R.L("taskAllShort") or table.concat(R.Coord.groups(mask),",")))
+  f.hsGroup.selected=mask==0;buttonBorder(f.hsGroup,false);textColor(f.hsGroup.label,lock and COL.white or COL.dim);f.hsGroup:SetEnabled(not not lock)
+  for g,b in ipairs(f.groupButtons) do
+    b.selected=R.Coord.hasGroup(mask,g);buttonBorder(b,false);b:SetEnabled(not not (lock and (mode=="raid" or g==1)));textColor(b.label,b.selected and COL.green or COL.dim)
+  end
+  f.portalBtn.label:SetText((coord and coord.myPortal and "[x] " or "[ ] ")..R.L("taskPortalProvider"));f.portalBtn:SetEnabled(not not lock)
+  f.utilityBtn.label:SetText(R.L("taskUtility")..": "..R.L("utility_"..(coord and coord.myUtility or "none")));f.utilityBtn:SetEnabled(not not lock)
+  f.markBtn.label:SetText(R.L("taskMark")..": "..tostring(coord and coord.myMark or 0));f.markBtn:SetEnabled(not not lock)
   f.scanReady.label:SetText(R.L("taskScanReady"));f.scanReady:SetEnabled(not R.demo and R.isLock and R.Ready~=nil and R.db.showReadiness)
   f.noticeText:SetText(R.L(R.demo and "taskPreview" or f.notice or mode=="solo" and "noGroup" or not R.db.share and "syncOff" or ""))
-  local r={};local function select(id) return function() f.target=id;f.notice=nil;R.refreshTasks() end end
+  local r={};local function select(id) return function() f.target=id;f.notice=nil;f.rosterOpen=false;R.refreshTasks() end end
+  f.roster.back.label:SetText(R.L("taskRosterClose"))
+  if f.rosterOpen then
+    for _,page in pairs(f.pages) do page:Hide() end;f.roster:Show()
+    local list={};for _,m in ipairs(f.targets) do
+      add(list,m.name,(m.subgroup and "G"..m.subgroup.." / " or "")..roleText(m),classColor(m.class),COL.dim,nil,R.L("tip_taskRosterAll"),select(m.id))
+    end
+    fillTasks(f.roster,list);return
+  else f.roster:Hide();if f.pages[f.selected] then f.pages[f.selected]:Show() end end
   if coord then
     for _,q in ipairs(coord.summons or {}) do
       local status=q.claimedBy and (q.claimName or "?") or R.L("taskOpen")
       if q.claimedBy==R.me then status=R.L("taskMine") end
+      if q.evidence=="pending" then status=R.L("taskInviteObserved").." "..timer(q.inviteExpires,now)
+      elseif q.evidence=="ended" then status=R.L("taskInviteEnded")
+      elseif q.invited then status=R.L("taskInvited")..": "..status end
       add(r,q.name,status,classColor(q.class),q.claimedBy and COL.green or COL.gold,nativeIcon("summon"),q.name.."\n"..status,select(q.id))
     end
   end
@@ -715,24 +926,56 @@ function R.refreshTasks(model,now,coord,ready)
   if coord then
     add(r,R.L("hsAssignments"),"",COL.purple,COL.dim,nativeIcon("hs"))
     for _,p in ipairs(coord.hsClaims or {}) do
-      local group=p.group>0 and R.L("taskGroup").." "..p.group or R.L("taskAllGroups")
+      local gs=p.groups or (p.group>0 and {p.group} or {})
+      local group=#gs>0 and R.L("taskGroups").." "..table.concat(gs,", ") or R.L("taskAllGroups")
       add(r,p.name,(p.conflict and "! " or "")..group,COL.white,p.conflict and COL.gold or COL.dim,nil,group)
     end
     if #(coord.hsMissingGroups or {})>0 then add(r,R.L("taskUnassigned"),table.concat(coord.hsMissingGroups,", "),COL.dim,COL.gold,nil,R.L("tip_taskHSGroup")) end
     if #(coord.hsMine or {})>0 then
       add(r,R.L("missing").." - "..R.L("taskMine"),tostring(#coord.hsMine),COL.purple,COL.dim,nativeIcon("hs"))
-      for _,p in ipairs(coord.hsMine) do add(r,p.name,"- HS",classColor(p.class),COL.red,nil,R.L("demand"),select(p.id)) end
+      for _,p in ipairs(coord.hsMine) do
+        add(r,p.name,p.requestOnly and R.L("hsRequested") or "- HS",classColor(p.class),p.requestOnly and COL.gold or COL.red,nil,roleText(model.members[p.id]),select(p.id))
+      end
+    end
+    if #(coord.hsRequests or {})>0 then
+      add(r,R.L("hsRequests"),tostring(#coord.hsRequests),COL.purple,COL.gold,nativeIcon("hs"),R.L("hsRequestCount"))
+      for _,p in ipairs(coord.hsRequests) do add(r,p.name,p.claimedBy==R.me and R.L("taskMine") or p.claimName or R.L("taskOpen"),classColor(p.class),COL.gold,nil,roleText(p),select(p.id)) end
     end
     add(r,R.L("ssPlans"),"",COL.purple,COL.dim,nativeIcon("ss"))
     for _,p in ipairs(coord.ssPlans or {}) do
-      local status=p.observed and R.L("taskObserved") or p.observed==false and R.L("taskPending") or "?"
+      local status=ssPlanText(p,now)
       if p.observedStale then status="~ "..status end
       local summary=(p.conflict and "! " or "")..p.targetName.." / "..status
-      add(r,p.name,summary,COL.white,p.conflict and COL.gold or p.observed and not p.observedStale and COL.green or COL.dim,nativeIcon("ss"),p.name.." -> "..summary,select(p.target))
+      local tip=p.name.." -> "..summary..(p.backup and "\n"..R.L("taskSSBackup")..": "..p.backup.name or "")
+      add(r,p.name,summary,COL.white,p.conflict and COL.gold or p.status=="own" and COL.green or COL.dim,nativeIcon("ss"),tip,select(p.target))
     end
     if #(coord.ssPlans or {})==0 then add(r,R.L("taskUnassigned"),"",COL.dim) end
+    -- Group overview remains available even when the main HUD shows only personal work.
+    local all=M.view(model,now)
+    add(r,R.L("allRaid").." - "..R.L("missing"),tostring(#all.missing),COL.purple,COL.dim,nativeIcon("hs"))
+    for _,m in ipairs(all.missing) do add(r,m.name,"- HS",classColor(m.class),COL.red,nil,R.L("demand"),select(m.id)) end
+    add(r,R.L("unknown"),tostring(#all.unknown)..(f.expandUnknown and " -" or " +"),COL.dim,COL.dim,nil,R.L("noAddon"),function() f.expandUnknown=not f.expandUnknown;R.refreshTasks() end)
+    if f.expandUnknown then for _,m in ipairs(all.unknown) do add(r,m.name,"?",classColor(m.class),COL.dim,nil,R.L("noAddon"),select(m.id)) end end
+    add(r,R.L("showSS"),tostring(#all.ss),COL.purple,COL.dim,nativeIcon("ss"))
+    for _,m in ipairs(all.ss) do
+      add(r,m.name,(m.stale and "~" or "")..timer(m.aura.expires,now),classColor(m.class),COL.purple,nil,R.L("tip_showSS"),select(m.id))
+    end
+    add(r,R.L("curses"),"",COL.purple,COL.dim,nativeIcon("curse"))
+    for _,m in ipairs(all.locks) do local id=m.p and m.p.curse;local plan=coord.plans and coord.plans[m.id]
+      add(r,m.name,plan and plan.noCurse and R.L("utility_none") or id and R.curseShort(id) or "?",classColor(m.class),id and (all.conflicts[id] or 0)>1 and COL.gold or COL.dim,id and R.curseIcon(id) or nil,id and R.curseName(id),select(m.id))
+    end
   else add(r,R.L("taskUnavailable"),"",COL.dim) end
   fillTasks(f.pages.assignments,r)
+  r={}
+  if coord then
+    add(r,R.L("portalProviders"),"",COL.purple,COL.dim,nativeIcon("portal"))
+    for _,p in ipairs(coord.portals or {}) do
+      add(r,p.name,(p.assigned and "* " or "")..portalText(p,now),COL.white,p.cd==0 and COL.green or COL.gold,nativeIcon("portal"),R.L("tip_showPortal")..(p.cost and p.cost>0 and "\n"..R.L("budgetPortal")..": "..p.cost or ""),select(p.id))
+    end
+    add(r,R.L("showUtility"),"",COL.purple,COL.dim,nativeIcon("pet"))
+    for _,p in ipairs(coord.utilities or {}) do add(r,p.name,R.L("utility_"..p.utility)..(p.mark>0 and " #"..p.mark or ""),COL.white,COL.dim,utilityIcon(p.utility),R.L("tip_taskUtility"),select(p.id)) end
+  end
+  fillTasks(f.pages.utility,r)
   r={}
   if ready then
     if R.db.showReadiness then
@@ -741,9 +984,28 @@ function R.refreshTasks(model,now,coord,ready)
       if #(ready.issues or {})==0 then add(r,R.L("noIssues"),"",COL.green) end
       for _,p in ipairs(ready.personal or {}) do if p.status=="ready" then add(r,R.L(p.key),issueText(p.detail),COL.white,personalColor(p.status),p.icon,R.L(p.key).."\n"..issueText(p.detail)) end end
     end
+    if R.db.showStock then
+      local all=M.view(model,now);local keys={}
+      for _,k in ipairs({"shards","hs","ss"}) do if R.db[k=="shards" and "stockShards" or k=="hs" and "stockHS" or "stockSS"] then keys[#keys+1]=k end end
+      if #keys>0 then
+        local labels={};for _,k in ipairs(keys) do labels[#labels+1]=R.L(k) end
+        add(r,R.L("stocks"),table.concat(labels," / "),COL.purple,COL.dim,nativeIcon("shard"),R.L("stockHint"))
+        for _,w in ipairs(all.locks) do local values={};for _,k in ipairs(keys) do values[#values+1]=w.p and w.p[k]>=0 and tostring(w.p[k]) or "?" end
+          add(r,w.name,table.concat(values," / "),classColor(w.class),COL.white)
+        end
+      end
+    end
     if R.db.showBudget and ready.budget then
       local b=ready.budget;add(r,R.L("shardBudget"),budgetText(b),COL.purple,b.short and b.short>0 and COL.red or b.unknown and COL.gold or COL.green,nativeIcon("shard"),R.L("tip_shardReserve"))
-      for _,e in ipairs({{"budgetHS","reservedHS","hs"},{"budgetSummons","summons","summon"},{"budgetSS","ss","ss"},{"budgetGroupReserve","reserve","shard"}}) do add(r,R.L(e[1]),tostring(b[e[2]] or 0),COL.white,COL.dim,nativeIcon(e[3])) end
+      for _,e in ipairs({{"budgetHS","reservedHS","hs"},{"budgetSummons","summons","summon"},{"budgetSS","ss","ss"},{"budgetPortal","portal","portal"},{"budgetGroupReserve","reserve","shard"}}) do add(r,R.L(e[1]),tostring(b[e[2]] or 0),COL.white,COL.dim,nativeIcon(e[3])) end
+      if b.perLock then
+        add(r,R.L("budgetPerLock"),"",COL.purple,COL.dim,nativeIcon("shard"))
+        local list={};for _,w in pairs(b.perLock) do list[#list+1]=w end;table.sort(list,function(a,c)return a.name<c.name end)
+        for _,w in ipairs(list) do
+          local amount=(w.available and tostring(w.available) or "?").." / "..(w.uncertain and "~" or "")..w.needed
+          add(r,w.name,amount,COL.white,w.short and w.short>0 and COL.red or w.uncertain and COL.gold or COL.dim,nativeIcon("shard"),R.L("budgetHS")..": "..w.hs.."\n"..R.L("budgetSummons")..": "..w.summons.."\n"..R.L("budgetSS")..": "..w.ss.."\n"..R.L("budgetGroupReserve")..": "..w.reserve)
+        end
+      end
     end
     if R.db.showSessionStats and ready.stats then
       add(r,R.L("sessionStats"),"",COL.purple,COL.dim,nativeIcon("stats"))
@@ -752,15 +1014,16 @@ function R.refreshTasks(model,now,coord,ready)
   else add(r,R.L("taskUnavailable"),"",COL.dim) end
   fillTasks(f.pages.ready,r)
 end
-function R.openTasks(page)
+function R.openTasks(page,id)
   visibilityContext();R.createTasks();local f=R.tasks
   if R.options then R.options:Hide() end
+  if id then f.target=id end
   R.selectTaskPage(page or f.selected);f:Show()
 end
 
 -- Native texture inspection is intentionally local and read-only; the IDs or
 -- paths shown on hover help identify incorrect client icons in screenshots.
-local gallery={{key="minimap",label="minimapIcon"},{key="hs",label="sectionHS"},{key="ss",label="sectionSS"},{key="shard",label="shards"},{key="curse",label="curses"},{key="summon",label="summonQueue"},{key="ready",label="sectionReady"},{key="pet",label="showPet"},{key="sacrifice",label="expectSacrifice"},{key="firestone",label="imbue_firestone"},{key="spellstone",label="imbue_spellstone"},{key="stats",label="sessionStats"}}
+local gallery={{key="minimap",label="minimapIcon"},{key="hs",label="sectionHS"},{key="ss",label="sectionSS"},{key="shard",label="shards"},{key="curse",label="curses"},{key="summon",label="summonQueue"},{key="ready",label="sectionReady"},{key="pet",label="showPet"},{key="sacrifice",label="expectSacrifice"},{key="firestone",label="imbue_firestone"},{key="spellstone",label="imbue_spellstone"},{key="stats",label="sessionStats"},{key="portal",label="showPortal"},{key="banish",label="utility_banish"},{key="spelllock",label="utility_spelllock"},{key="devour",label="utility_devour"},{key="fear",label="utility_fear"}}
 function R.openIconAudit()
   local f=R.iconAudit
   if not f then
@@ -770,6 +1033,7 @@ function R.openIconAudit()
     f.close=button(f,"X",25,25,function() f:Hide() end);f.close:SetPoint("TOPRIGHT",-7,-7);f.close.tipKey="tip_close";f.cards={}
     local entries={};for _,e in ipairs(gallery) do entries[#entries+1]=e end
     for _,c in ipairs(R.curses) do if c.id~="none" then entries[#entries+1]={curse=c.id} end end
+    f:SetHeight(49+math.ceil(#entries/5)*99)
     for i,e in ipairs(entries) do
       local b=button(f,"",114,94,function() end);b:SetPoint("TOPLEFT",12+((i-1)%5)*121,-42-math.floor((i-1)/5)*99)
       local icon=b:CreateTexture(nil,"ARTWORK");icon:SetSize(48,48);icon:SetPoint("TOP",0,-6);icon:SetTexCoord(.04,.96,.04,.96);b.icon=icon

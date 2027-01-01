@@ -1,3 +1,15 @@
+0.3.0-beta — 2027-01-01
+- My Tasks HUD: personal prioritized HS work, actual SS, own curse and shard budget; configurable detailed raid view remains available.
+- Multi-subgroup HS responsibilities and deterministic assignment; explicit HS request/claim/release/close, exact EN/RU chat detection, role priority.
+- Planned SS vs observed owner, assigned caster cooldown and backup suggestions.
+- Summon invitation declaration, recipient-side confirmation status when safely available, explicit retry/completion; no inferred arrival.
+- Requests survive originating warlock departure; witness replay, bounded same-roster UI reload recovery, group-boundary and privacy cleanup.
+- Individual shard budgets and synchronized reserve; configurable required curse coverage and explicit no-duty assignment.
+- Portal of Summoning learned-spell/CD estimates; opt-in demon/control utility assignments with group/mark.
+- Four focused task tabs, roster picker, multi-select subgroup buttons, native square icon gallery and localized tooltips.
+- Basic RL1 compatibility retained; updated warlocks need 0.3.0-beta for the extended coordination data.
+- Automated mock validation passed; actual Forever icons, API availability and multiplayer tests are still pending.
+
 0.2.0-beta — 2027-01-01
 - Context-aware Smart HUD: manual visibility resets on a new context, separate automatic rules and compact combat icon tiles.
 - Ready Check and failed encounter preparation; optional personal demon, Sacrifice and weapon stone checks.

@@ -8,7 +8,7 @@ local events={"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","PLAYER_REGEN_ENABLE
   "READY_CHECK","READY_CHECK_FINISHED","ENCOUNTER_START","ENCOUNTER_END",
   "CHAT_MSG_PARTY","CHAT_MSG_PARTY_LEADER","CHAT_MSG_RAID","CHAT_MSG_RAID_LEADER",
   "CHAT_MSG_INSTANCE_CHAT","CHAT_MSG_INSTANCE_CHAT_LEADER","CHAT_MSG_WHISPER",
-  "UNIT_PET","PLAYER_EQUIPMENT_CHANGED"}
+  "UNIT_PET","PLAYER_EQUIPMENT_CHANGED","SPELLS_CHANGED","CONFIRM_SUMMON"}
 local function setup()
   R.initDB()
   local _,class=R.safe(UnitClass,"player");R.isLock=class=="WARLOCK"
@@ -42,7 +42,9 @@ local function setup()
     elseif cmd=="icons" then R.openIconAudit()
     elseif cmd=="stats" then R.openTasks("ready")
     elseif cmd=="sync" then R.resync();R.render()
-    elseif cmd=="demo" then R.demo=not R.demo;R.render();R.refreshOptions()
+    elseif cmd=="demo" then
+      if arg=="ready" then R.demo=true;R.demoReady=not R.demoReady else R.demo=not R.demo;R.demoReady=false end
+      R.render();R.refreshOptions()
     elseif cmd=="debug" then R.debug()
     elseif cmd=="reset" then R.resetHUD()
     elseif cmd=="curse" and R.curseByID[arg] then R.selectCurse(arg)
@@ -55,7 +57,14 @@ f:SetScript("OnEvent",function(self,event,...)
     if ...~=name then return end
     self:UnregisterEvent("ADDON_LOADED");setup()
   elseif event=="GROUP_ROSTER_UPDATE" or event=="RAID_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" or event=="GROUP_JOINED" or event=="GROUP_LEFT" or event=="GROUP_FORMED" then
-    if event=="PLAYER_ENTERING_WORLD" then R.createMinimap() end
+    if event=="PLAYER_ENTERING_WORLD" then
+      R.createMinimap()
+      if R.coordRestoreAllowed==nil then
+        local _,reloading=...
+        R.coordRestoreAllowed=R.clean(reloading) and reloading==true
+        if not R.coordRestoreAllowed then R.Coord.resume=nil end
+      end
+    end
     R.groupEvent(event,...)
     -- Group membership can settle just after the event. Do not clear the
     -- queue for an ordinary raid roster change, and do not wake a hidden HUD.
@@ -77,6 +86,8 @@ f:SetScript("OnEvent",function(self,event,...)
   elseif event=="CHAT_MSG_PARTY" or event=="CHAT_MSG_PARTY_LEADER" or event=="CHAT_MSG_RAID" or event=="CHAT_MSG_RAID_LEADER" or event=="CHAT_MSG_INSTANCE_CHAT" or event=="CHAT_MSG_INSTANCE_CHAT_LEADER" or event=="CHAT_MSG_WHISPER" then
     local msg,sender=...
     if R.Coord.chat(msg,sender) then R.render() end
+  elseif event=="CONFIRM_SUMMON" then R.Coord.sampleIncoming(R.now());R.render()
+  elseif event=="SPELLS_CHANGED" then R.portalCache=nil;R.Coord.resync(true);R.render()
   elseif event=="UNIT_PET" or event=="PLAYER_EQUIPMENT_CHANGED" then
     R.Ready.personalCache=nil;R.render()
   elseif event=="PLAYER_REGEN_ENABLED" then
@@ -92,6 +103,6 @@ f:SetScript("OnEvent",function(self,event,...)
   elseif event=="TRADE_CLOSED" then R.tradeClosed()
   elseif event=="TRADE_REQUEST_CANCEL" then R.trade=nil
   elseif event=="UI_INFO_MESSAGE" then local _,msg=...;R.tradeResult(msg)
-  elseif event=="PLAYER_LOGOUT" then R.savePosition()
+  elseif event=="PLAYER_LOGOUT" then R.savePosition();R.Coord.save()
   end
 end)

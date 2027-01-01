@@ -97,7 +97,7 @@ function Q.encounterEnd(success)
 end
 function Q.isActive(now,preview)
   if not R.db then return false end
-  if preview and R.db.showReadiness then return true,"manualReady" end
+  if preview then return R.demoReady==true and R.db.showReadiness==true,"manualReady" end
   if Q.untilTime and Q.untilTime<=now then Q.untilTime=nil;Q.reason=nil end
   if not Q.untilTime or R.inCombat() or not (R.db.showReadiness or Q.reason=="manualReady") then return false end
   return true,Q.reason
@@ -119,7 +119,7 @@ Q.ssStatus=ssStatus
 -- A shard plan, not actual required casts: count confirmed shortages and open
 -- requests. Never assume unreported stock nor treat "given" as an owned item.
 function Q.budget(model,v,now,coord,restricted)
-  coord=coord or {};local d=R.db or {}
+  coord=coord or {};local d=R.db or {};local myID=coord.previewMe or R.me
   local reserve=countValue(d.shardReserve) or (R.defaults and countValue(R.defaults.shardReserve)) or 3
   reserve=math.min(100,reserve)
   local b={available=0,needed=0,short=nil,unknown=false,missingHS=countOnline(v.missing),unknownHS=countOnline(v.unknown),estimatedHS=countOnline(v.given),
@@ -137,7 +137,7 @@ function Q.budget(model,v,now,coord,restricted)
         local shards=countValue(p.shards)
         if shards~=nil then
           b.available=b.available+shards;b.reported=b.reported+1
-          if row.id==R.me then b.personalAvailable=shards;b.personalShort=math.max(0,reserve-shards) end
+          if row.id==myID then b.personalAvailable=shards;b.personalShort=math.max(0,reserve-shards) end
         end
         local hs=countValue(p.hs)
         if hs~=nil then b.preparedHS=b.preparedHS+math.max(0,hs-1) else b.hsStockUnknown=true end
@@ -204,6 +204,89 @@ function Q.budget(model,v,now,coord,restricted)
   -- Unknown prepared HS could reduce the known deficit; do not label it
   -- as confirmed just because all shard counts happened to be readable.
   if b.reported==b.totalLocks and b.totalLocks>0 and not (b.hsStockUnknown and b.reservedHS>0) then b.short=math.max(0,b.needed-b.available) end
+  -- New coordination plans carry each warlock's own reserve and deterministic
+  -- responsibility allocation. Keep the older group estimate for legacy peers.
+  if coord.plans then
+    b.perLock={};b.portal=0;b.ssBlocked=0;b.ssCDUnknown=0;b.unallocated=coord.hsUnallocated or 0
+    local ids={}
+    for _,row in ipairs(v.locks or {}) do if online(row) then
+      local plan=coord.plans[row.id];local p=row.p
+      local r=plan and countValue(plan.reserve)
+      local entry={id=row.id,name=row.name,reserve=r or reserve,reserveEstimated=r==nil,
+        available=p and countValue(p.shards),hs=coord.hsWork and coord.hsWork[row.id] or 0,ss=0,summons=0,portal=0,
+        hsStock=p and countValue(p.hs),ssStock=p and countValue(p.ss),cd=p and p.scd or -1}
+      b.perLock[row.id]=entry;ids[#ids+1]=row.id
+    end end
+    table.sort(ids)
+    local function choose(owners,forSS)
+      local best,bestReady,bestLoad
+      for _,id in ipairs(owners or ids) do
+        local w=b.perLock[id]
+        if w then
+          local priority=0
+          if forSS then priority=w.cd>=0 and w.cd<=now and 0 or w.cd<0 and 1 or 2 end
+          local load=w.hs+w.ss+w.summons
+          if not best or priority<bestReady or priority==bestReady and load<bestLoad or priority==bestReady and load==bestLoad and id<best then
+            best,bestReady,bestLoad=id,priority,load
+          end
+        end
+      end
+      return best and b.perLock[best]
+    end
+    -- First honour explicit summon claims, then distribute unclaimed requests
+    -- deterministically. The latter is planning guidance, not a synced claim.
+    local pending={}
+    for _,q in ipairs(coord.summons or {}) do
+      if requested[q.id] then
+        requested[q.id]=nil
+        local w=q.claimedBy and b.perLock[q.claimedBy]
+        if w then w.summons=w.summons+1 else pending[#pending+1]=q end
+      end
+    end
+    table.sort(pending,function(a,c) return a.id<c.id end)
+    for _,q in ipairs(pending) do local w=choose();if w then w.summons=w.summons+1 else b.unallocated=b.unallocated+1 end end
+    for _,target in ipairs(sorted) do
+      if ssStatus(model,target,now,restricted)=="missing" then
+        local w=choose(targetOwners[target],true)
+        if w then
+          w.ss=w.ss+1
+          if w.cd>now then b.ssBlocked=b.ssBlocked+1 elseif w.cd<0 then b.ssCDUnknown=b.ssCDUnknown+1 end
+        else b.unallocated=b.unallocated+1 end
+      end
+    end
+    if #sorted==0 and b.ss+b.preparedSS>0 then
+      local w=choose(nil,true)
+      if w then w.ss=w.ss+1;if w.cd>now then b.ssBlocked=b.ssBlocked+1 elseif w.cd<0 then b.ssCDUnknown=b.ssCDUnknown+1 end
+      else b.unallocated=b.unallocated+1 end
+    end
+    for _,portal in ipairs(coord.portals or {}) do
+      local w=b.perLock[portal.id]
+      if w and portal.assigned then
+        if portal.cost and portal.cost>0 then w.portal=portal.cost;b.portal=b.portal+portal.cost
+        else w.portalUnknown=true;b.unknown=true end
+      end
+    end
+    b.reserve,b.reservedHS,b.preparedHS,b.ss,b.preparedSS=0,0,0,0,0
+    local personalTotal=0;local missingStock=false;b.shortLocks=0
+    for _,id in ipairs(ids) do
+      local w=b.perLock[id]
+      local hsPrepared=w.hsStock and math.min(w.hs,math.max(0,w.hsStock-1)) or 0
+      local ssPrepared=w.ssStock and math.min(w.ss,w.ssStock) or 0
+      w.needed=w.reserve+w.hs-hsPrepared+w.ss-ssPrepared+w.summons+w.portal
+      w.uncertain=w.reserveEstimated or w.portalUnknown or w.hs>0 and w.hsStock==nil or w.ss>0 and w.ssStock==nil
+      w.short=w.available and not w.uncertain and math.max(0,w.needed-w.available) or nil
+      if w.short and w.short>0 then b.shortLocks=b.shortLocks+1 end
+      b.unknown=b.unknown or w.uncertain or w.available==nil
+      missingStock=missingStock or w.uncertain
+      b.reserve=b.reserve+w.reserve;b.reservedHS=b.reservedHS+w.hs-hsPrepared;b.preparedHS=b.preparedHS+hsPrepared
+      b.ss=b.ss+w.ss-ssPrepared;b.preparedSS=b.preparedSS+ssPrepared;personalTotal=personalTotal+w.needed
+    end
+    b.needed=personalTotal+b.unallocated
+    b.short=b.reported==b.totalLocks and b.totalLocks>0 and not missingStock and math.max(0,b.needed-b.available) or nil
+    local mine=b.perLock[myID]
+    if mine then b.personalAvailable=mine.available;b.personalNeeded=mine.needed;b.personalShort=mine.short end
+    if b.unallocated>0 then b.unknown=true end
+  end
   return b
 end
 
@@ -313,6 +396,7 @@ function Q.view(model,now,coord)
   end
   issue("readyExpiringSS",expiringSS,"ss","warning")
   local planned,unknownPlans,pendingPlans,duplicatePlans={},0,0,0
+  local otherPlans=0
   for _,plan in ipairs(coord.ssPlans or {}) do
     if M.guid(plan.target) and online(model.members[plan.target]) then
       if not planned[plan.target] then
@@ -321,31 +405,65 @@ function Q.view(model,now,coord)
         if s=="unknown" then unknownPlans=unknownPlans+1 elseif s=="missing" then pendingPlans=pendingPlans+1 end
       end
       if plan.conflict then duplicatePlans=duplicatePlans+1 end
+      if plan.status=="other" then otherPlans=otherPlans+1 end
     end
   end
   issue("readyPlannedSS",pendingPlans,"ss","missing")
   issue("readyPlanUnknownSS",unknownPlans,"ss","unknown")
   issue("readyDuplicatePlans",duplicatePlans,"ss","warning")
+  issue("readySSOther",otherPlans,"ss","warning")
+  issue("readySSOnCD",b.ssBlocked or 0,"ss","warning")
+  issue("readySSCDUnknown",b.ssCDUnknown or 0,"ss","unknown")
   local duplicates,missingCurse,unknownCurse=0,0,0
   if onlineMembers>1 then
     for _,row in ipairs(v.locks or {}) do
       if online(row) then
         if not row.p then unknownCurse=unknownCurse+1
-        elseif not (R.curseByID[row.p.curse] and R.curseByID[row.p.curse].exclusive) then missingCurse=missingCurse+1 end
+        elseif not (R.curseByID[row.p.curse] and R.curseByID[row.p.curse].exclusive)
+            and not (coord.plans and coord.plans[row.id] and coord.plans[row.id].noCurse) then missingCurse=missingCurse+1 end
       end
     end
     for _,count in pairs(v.conflicts or {}) do if count>1 then duplicates=duplicates+1 end end
   end
-  issue("readyMissingCurse",missingCurse,"curse","missing")
+  local required={}
+  if onlineMembers>1 then for id,key in pairs(R.requiredCurseKeys or {}) do
+    if d[key]==true and not v.conflicts[id] then required[#required+1]=id end
+  end end
+  table.sort(required)
+  for _,id in ipairs(required) do issue("readyRequiredCurse",R.curseShort(id),"curse",unknownCurse>0 and "unknown" or "missing") end
+  -- With a configured coverage checklist, surplus warlocks need not carry an
+  -- exclusive curse; only missing coverage or duplicate assignments matters.
+  if not d.requireElements and not d.requireRecklessness and not d.requireWeakness and not d.requireTongues and not d.requireExhaustion then
+    if not coord.plans then issue("readyMissingCurse",missingCurse,"curse","missing") end
+  end
   issue("readyCurseUnknown",unknownCurse,"curse","unknown")
   issue("readyDuplicateCurse",duplicates,"curse","warning")
   local conflicts=0;for _,claim in ipairs(coord.hsClaims or {}) do if claim.conflict then conflicts=conflicts+1 end end
   issue("readyDuplicateHSGroup",conflicts,"hs","warning")
   issue("readySummons",b.summons,"summon","warning")
+  issue("readyHSRequests",#(coord.hsRequests or {}),"hs","warning")
+  issue("readyUnallocatedHS",coord.hsUnallocated or 0,"hs","warning")
+  if d.showPortal then
+    local providers,unavailable=0,0
+    for _,p in ipairs(coord.portals or {}) do if p.assigned then
+      providers=providers+1;if not p.cd or p.cd<0 or p.cd>now then unavailable=unavailable+1 end
+    end end
+    if providers>1 then issue("readyPortalConflict",providers,"portal","warning") end
+    issue("readyPortalUnavailable",unavailable,"portal","warning")
+  end
+  if d.showUtility then
+    local duties,overlap={},0
+    for _,p in ipairs(coord.utilities or {}) do if p.mark and p.mark>0 then
+      local key=p.utility..":"..p.mark;duties[key]=(duties[key] or 0)+1
+    end end
+    for _,n in pairs(duties) do if n>1 then overlap=overlap+1 end end
+    issue("readyUtilityConflict",overlap,"pet","warning")
+  end
   if d.showBudget then
     if b.short and b.short>0 then issue("readyBudgetShort",b.short,"shard","missing") end
+    issue("readyWarlockShort",b.shortLocks or 0,"shard","warning")
     if b.unknown then issue("readyBudgetUnknown",nil,"shard","unknown") end
-    if b.personalShort and b.personalShort>0 then issue("readyOwnReserve",b.personalShort,"shard","warning") end
+    if b.personalShort and b.personalShort>0 then issue(b.personalNeeded and "budgetOwn" or "readyOwnReserve",b.personalShort,"shard","warning") end
   end
   local p=personal(now,preview)
   for _,row in ipairs(p) do if row.status~="ready" then issues[#issues+1]=row end end

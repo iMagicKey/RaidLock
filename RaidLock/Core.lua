@@ -104,9 +104,15 @@ local function resetGroup()
   R.model=M.new();R.names=nil;R.aliases=nil;R.localAura={};R.queue={};R.trade=nil
   R.helloSeen=nil;R.lastFingerprint=nil;R.lastSentState=nil;R.lastChannel=nil
   if R.db then R.db.receipts={} end
-  if R.Coord then R.Coord.reset() end
+  if R.Coord then
+    -- At ADDON_LOADED the group APIs may initially say solo before the first
+    -- PLAYER_ENTERING_WORLD. Preserve only a pending reload candidate until
+    -- that event identifies a real UI reload; restore still checks the roster.
+    local pending=R.coordRestoreAllowed~=false and R.Coord.resume or nil
+    R.Coord.reset();R.Coord.resume=pending
+  end
   if R.Ready then R.Ready.reset() end
-  R.rosterPending=true
+  R.portalCache=nil;R.rosterPending=true
 end
 function R.visibilityContext()
   local mode,category,known=R.groupMode()
@@ -181,6 +187,8 @@ function R.refreshRoster()
     local id=R.playerGUID(unit); local n,full=fullName(unit)
     local _,class=R.safe(UnitClass,unit)
     local online=R.safe(UnitIsConnected,unit)
+    local role=R.safe(UnitGroupRolesAssigned,unit)
+    if not ({TANK=true,HEALER=true,DAMAGER=true,NONE=true})[role] then role="NONE" end
     local subgroup=mode~="raid" and 1 or nil
     if index and type(GetRaidRosterInfo)=="function" then
       local ok,rn,_,sg,_,_,rc,_,ro=pcall(GetRaidRosterInfo,index)
@@ -197,7 +205,7 @@ function R.refreshRoster()
       -- Offline/unavailable GUID: a name-only placeholder is never used for comms.
       id="offline:"..key(full or n)
     end
-    roster[id]={id=id,name=n,full=full,class=class,unit=unit,connected=online~=false and M.guid(id),subgroup=subgroup}
+    roster[id]={id=id,name=n,full=full,class=class,unit=unit,connected=online~=false and M.guid(id),subgroup=subgroup,role=role}
     if M.guid(id) then
       names[key(full or n)]=id
       local nk=key(n); if aliases[nk] and aliases[nk]~=id then aliases[nk]=false elseif aliases[nk]==nil then aliases[nk]=id end
@@ -225,10 +233,10 @@ function R.refreshRoster()
   for id in pairs(R.localAura) do if not roster[id] then R.localAura[id]=nil end end
   M.setRoster(R.model,roster)
   for k in pairs(R.queue) do
-    local target=k:match("^g:(.+)$") or k:match("^a:(.+)$") or k:match("^coord:q:(.-):[rcd]$")
+    local target=k:match("^g:(.+)$") or k:match("^a:(.+)$") or k:match("^coord:[qj]:(.-):[rcd]$") or k:match("^coord:y:[QJ]:(.-):[rcd]$")
     if target and not roster[target] then R.queue[k]=nil end
   end
-  if R.Coord then R.Coord.prune(R.now()) end
+  if R.Coord then if R.coordRestoreAllowed and mode~="solo" then R.Coord.restore() end;R.Coord.prune(R.now()) end
   R.lastChannel=channel()
   return true
 end
@@ -242,7 +250,7 @@ function R.queueMessage(k,msg)
   -- Bounded latest-value queue. The key stays stable for state and each target.
   if not R.queue[k] then
     local n=0; for _ in pairs(R.queue) do n=n+1 end
-    if n>=90 then return end
+    if n>=160 then return end
   end
   R.queue[k]={msg=msg,added=R.now()}
 end
@@ -251,7 +259,7 @@ function R.flush()
   if not R.registered or not R.channel() or not C_ChatInfo or R.chatLocked() then return end
   local now=R.now(); local selected,entry
   -- Prioritize own state and greetings, then oldest target observations.
-  for _,k in ipairs({"hello","state"}) do if R.queue[k] then selected=k;entry=R.queue[k];break end end
+  for _,k in ipairs({"hello","state","coord:p","coord:x","coord:n"}) do if R.queue[k] then selected=k;entry=R.queue[k];break end end
   if not entry then
     for k,item in pairs(R.queue) do if not entry or item.added<entry.added then selected=k;entry=item end end
   end
@@ -358,6 +366,43 @@ function R.cooldown(list,bag,kind,now)
   if read then return 0 end
   return -1
 end
+function R.curseLearned(id)
+  local c=R.curseByID[id]
+  if not c or not c.exclusive or R.inCombat() or not C_SpellBook then return nil end
+  local known=C_SpellBook.IsSpellKnown or C_SpellBook.IsSpellInSpellBook
+  if type(known)~="function" then return nil end
+  local unknown=false
+  for _,spell in ipairs(c.ranks or {c.spell}) do
+    local v=R.safe(known,spell);if v==true then return true elseif v~=false then unknown=true end
+  end
+  if not unknown then return false end
+end
+function R.portalStatus(now)
+  now=now or R.now()
+  if not R.isLock or R.inCombat() then return -1,0 end
+  local cache=R.portalCache
+  if cache and now-cache.at>=0 and now-cache.at<5 then return cache.cd,cache.cost end
+  local function result(cd,cost)
+    R.portalCache={at=now,cd=cd,cost=cost};return cd,cost
+  end
+  if not C_SpellBook or not C_Spell or not C_Spell.GetSpellCooldown then return result(-1,0) end
+  local known=C_SpellBook.IsSpellKnown or C_SpellBook.IsSpellInSpellBook
+  local spell,cost,uncertain
+  for _,entry in ipairs({{437169,5},{437311,1}}) do
+    local k=R.safe(known,entry[1])
+    if k==true then spell,cost=entry[1],entry[2];break
+    elseif k~=false then uncertain=true end
+  end
+  if not spell then return result(uncertain and -1 or -2,0) end
+  local info=R.safe(C_Spell.GetSpellCooldown,spell)
+  local start,dur,enabled=number(field(info,"startTime")),number(field(info,"duration")),bool(field(info,"isEnabled"))
+  local t=number(R.safe(GetTime))
+  if not start or not dur or not t or enabled~=true or start<0 or dur<0 or dur>7200 then return result(-1,cost) end
+  if dur<=2 or start+dur<=t then return result(0,cost) end
+  local rate=number(field(info,"modRate"))
+  if rate and rate~=1 then return result(-1,cost) end
+  return result(now+math.ceil(start+dur-t),cost)
+end
 function R.learnItemSpells(bag)
   if not C_Item or not C_Item.GetItemSpell then return end
   for id in pairs(bag.items) do
@@ -384,10 +429,15 @@ function R.sample(force)
     R.lastFingerprint=fingerprint;R.lastSentState=now
     R.queueMessage("state",M.encodeState(s))
   end
+  if R.Coord then R.Coord.sampleIncoming(now) end
 end
 function R.castSucceeded(unit,spell,castGUID)
   if not R.clean(unit) or unit~="player" or not R.clean(spell) or type(spell)~="number" then return end
   if R.Ready and R.isLock then R.Ready.spell(spell,castGUID) end
+  if R.isLock and (spell==437169 or spell==437311) then
+    R.portalCache=nil
+    if C_Timer and C_Timer.After and R.Coord then C_Timer.After(.3,function() R.portalCache=nil;R.Coord.resync(true) end) end
+  end
   local kind=R.itemSpells[spell] or (R.SSAuraSet[spell] and "ss")
   if kind then
     R.db.cooldowns[kind]=R.now()+(kind=="hs" and 120 or 1800)
@@ -504,6 +554,7 @@ function R.tradeResult(message)
       if M.trade(R.model,R.me,tr.target,now,now) then
         R.db.receipts[tr.target]=now; R.stats.trades=R.stats.trades+1
         if R.Ready then R.Ready.trade() end
+        if R.Coord then R.Coord.hsDelivered(tr.target) end
         R.queueMessage("g:"..tr.target,M.encodeTrade(tr.target,now))
       end
     end

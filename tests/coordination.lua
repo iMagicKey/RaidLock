@@ -90,7 +90,7 @@ check(M.state(R.model,c,{t=now,hs=0,ss=-1,shards=-1,hcd=-1,scd=-1,curse="none"},
 check(M.state(R.model,d,{t=now,hs=0,ss=-1,shards=-1,hcd=-1,scd=-1,curse="none"},now),"other subgroup shortage")
 eq(#view().hsMine,1,"mine only")
 check(C.setHSGroup(0),"general support")
-eq(#view().hsMine,2,"unrestricted all shortages")
+eq(#view().hsMine,1,"unrestricted supports groups not reserved by another lock")
 check(not C.setHSGroup(9),"invalid group")
 check(not C.setSSTarget("Player-1-FFFFFFFF"),"invalid target")
 check(not C.receive(b,x(9,c,now,2),now),"invalid wire group")

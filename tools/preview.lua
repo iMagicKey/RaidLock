@@ -23,18 +23,19 @@ local function btn(f,x,y,w,h,label,align,col,size)
  txt(f,align=='start' and x+8 or x+w/2,y+h/2+4,label,size or 11,col,align or 'middle')
 end
 local function label(f,title,sub,w)
- txt(f,30,40,title,22,'#c4a0f7','start','bold')
+ txt(f,30,38,title,20,'#c4a0f7','start','bold')
  txt(f,30,64,sub,12,'#b3aabb')
- txt(f,w-30,40,'RAID LOCK  /  '..R.version,10,'#b3aabb','end')
+ txt(f,w-30,65,R.version,10,'#b3aabb','end')
 end
 local shown=math.min(12,#rows)
-local f=begin('media/preview-hud.svg',640,710)
-label(f,'Compact raid HUD','Interface preview • sample data, not an in-game screenshot',640)
+local h=math.floor(90+1.95*(35+shown*21)+48)
+local f=begin('media/preview-hud.svg',640,h)
+label(f,'My Tasks HUD','Sample data, not an in-game screenshot',640)
 f:write('<g transform="translate(50,90) scale(1.95)">')
 rect(f,0,0,270,35+shown*21,'#100d19','#47375f',1)
 txt(f,7,18,'Raid Lock',13,'#c2a0f7','start','bold')
-txt(f,212,17,'PREVIEW',11,'#69d587','end')
-btn(f,221,4,23,20,'...');btn(f,246,4,20,20,'X')
+txt(f,190,17,'PREVIEW',11,'#69d587','end')
+btn(f,196,4,23,20,'>');btn(f,221,4,23,20,'...');btn(f,246,4,20,20,'X')
 rect(f,5,27,260,1,'#47375f')
 local iconColors={'#77e4a4','#c587f6','#b58cf3','#e5bc7b'}
 local n=0
@@ -48,7 +49,7 @@ for i,r in ipairs(rows) do
  txt(f,32,y+13,r.left,10.5,hex(r.color or {.92,.91,.96}))
  txt(f,261,y+13,r.right,10.5,hex(r.rightColor or {.92,.91,.96}),'end')
 end
-f:write('</g>');txt(f,30,690,'Illustrative icons and fonts; layout and rows derived from the addon preview model.',11,'#b3aabb');f:write('</svg>');f:close()
+f:write('</g>');txt(f,30,h-18,'Illustrative icon placeholders; actual textures are resolved in-game.',11,'#b3aabb');f:write('</svg>');f:close()
 -- New categorized settings, illustrated with the Curses page selected.
 f=begin('media/preview-settings.svg',880,735)
 label(f,'Categorized settings and curse assignments','Interface illustration - sample data, not an in-game screenshot',880)
@@ -67,17 +68,22 @@ for _,s in ipairs(R.optionSections) do
   local flag=R.db[k];btn(f,198,106+(i-1)*30,436,27,(flag and '[x]  ' or '[ ]  ')..R.L(k),'start',flag and '#69d587' or '#9695a9',10.7)
  end end
 end
-txt(f,198,180,R.L('assign')..': '..R.curseName('elements'),12,'#c2a0f7')
+txt(f,198,204,R.L('assign')..': '..R.curseName('elements'),12,'#c2a0f7')
 local i=0
 for _,c in ipairs(R.curses) do
  if c.id=='none' or c.exclusive then
-  local x,y=198+(i%2)*222,194+math.floor(i/2)*48
-  rect(f,x,y,214,42,'#171222',c.id=='elements' and '#69d587' or '#47375f',1)
-  if c.id~='none' then rect(f,x+7,y+10,22,22,'#38294e','#554071',2);txt(f,x+18,y+25,'*',15,'#c2a0f7','middle') end
-  txt(f,x+(c.id=='none' and 8 or 36),y+25,R.curseName(c.id),10.2,c.id=='elements' and '#69d587' or '#ebe8f1')
+  local x,y=198+(i%2)*222,217+math.floor(i/2)*39
+  rect(f,x,y,214,35,'#171222',c.id=='elements' and '#69d587' or '#47375f',1)
+  if c.id~='none' then rect(f,x+7,y+7,22,22,'#38294e','#554071',2);txt(f,x+18,y+22,'*',15,'#c2a0f7','middle') end
+  txt(f,x+(c.id=='none' and 8 or 36),y+22,R.curseName(c.id),10.2,c.id=='elements' and '#69d587' or '#ebe8f1')
   i=i+1
  end
 end
+txt(f,198,346,R.L('requiredCurses'),11,'#c2a0f7')
+local j=0;for _,c in ipairs(R.curses) do if c.exclusive then
+ local x,y=198+(j%3)*148,358+math.floor(j/3)*31
+ local active=R.db[R.requiredCurseKeys[c.id]];btn(f,x,y,140,26,R.curseShort(c.id),'middle',active and '#69d587' or '#9695a9');j=j+1
+end end
 btn(f,14,451,162,27,R.L('hide'));btn(f,186,451,130,27,R.L('demo')..' [x]')
 txt(f,326,468,R.L('preview'),11,'#69d587')
 txt(f,646,492,R.version..' - '..R.L('beta'),10,'#9695a9','end')
