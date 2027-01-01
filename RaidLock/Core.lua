@@ -66,13 +66,43 @@ local function channel()
   if R.safe(IsInGroup) then return "PARTY" end
 end
 R.channel=channel
+-- The communication channel is not the display mode: instance groups can also be raids.
+function R.groupMode()
+  local raid=R.safe(IsInRaid)
+  local grouped=R.safe(IsInGroup)
+  local instRaid,instGroup
+  if LE_PARTY_CATEGORY_INSTANCE then
+    instRaid=R.safe(IsInRaid,LE_PARTY_CATEGORY_INSTANCE)
+    instGroup=R.safe(IsInGroup,LE_PARTY_CATEGORY_INSTANCE)
+  end
+  local mode
+  if raid==true or instRaid==true then mode="raid"
+  elseif grouped==true or instGroup==true then
+    local count=R.safe(GetNumGroupMembers)
+    if instGroup==true and LE_PARTY_CATEGORY_INSTANCE then
+      count=R.safe(GetNumGroupMembers,LE_PARTY_CATEGORY_INSTANCE) or count
+    end
+    mode=type(count)=="number" and count>5 and "raid" or "party"
+  elseif raid==false and grouped==false and instGroup~=true and instRaid~=true then mode="solo" end
+  if mode then R.lastMode=mode end
+  return mode or R.lastMode or "solo"
+end
 function R.initDB()
   if type(RaidLockDB)~="table" then RaidLockDB={} end
   R.db=RaidLockDB
+  if R.db.schema~=2 then
+    -- Older builds had one group rule and a persistent hide flag without a minimap launcher.
+    -- Preserve the old group choice, but recover a previously hidden HUD once on upgrade.
+    if type(R.db.showParty)=="boolean" and type(R.db.showRaid)~="boolean" then R.db.showRaid=R.db.showParty end
+    R.db.hidden=false
+    R.db.schema=2
+  end
   for k,v in pairs(R.defaults) do
     if type(R.db[k])~=type(v) then R.db[k]=v end
   end
   R.db.scale=math.max(.65,math.min(1.6,R.db.scale))
+  if R.db.minimapAngle~=R.db.minimapAngle or math.abs(R.db.minimapAngle)>36000 then R.db.minimapAngle=R.defaults.minimapAngle end
+  R.db.minimapAngle=R.db.minimapAngle%360
   if not R.curseByID[R.db.curse] then R.db.curse="none" end
   if R.db.point~="TOPLEFT" then R.db.point="TOPLEFT" end
   if type(R.db.receipts)~="table" then R.db.receipts={} end
@@ -156,10 +186,19 @@ function R.flush()
   elseif result==3 or result==8 or result==11 or result==nil then R.stats.blocked=R.stats.blocked+1
   else R.queue[selected]=nil; R.stats.blocked=R.stats.blocked+1 end
 end
+function R.lastBagIndex()
+  -- Forever soul shards are reagents and can live in equipped bag 5.
+  -- Never scan bank or reagent-bank containers.
+  local equipped=number(NUM_TOTAL_EQUIPPED_BAG_SLOTS)
+  local reagent=Enum and Enum.BagIndex and number(Enum.BagIndex.ReagentBag)
+  local normal=number(NUM_BAG_SLOTS) or 4
+  local last=math.max(equipped or normal,reagent or 5,normal)
+  return math.min(5,math.max(4,math.floor(last)))
+end
 function R.scanBags()
   if not C_Container then return nil end
   local count={hs=0,ss=0,shards=0,items={}}
-  for bag=0,(NUM_BAG_SLOTS or 4) do
+  for bag=0,R.lastBagIndex() do
     local slots=R.safe(C_Container.GetContainerNumSlots,bag)
     if type(slots)~="number" or slots<0 or slots>200 or (bag==0 and slots==0) then return nil end
     for slot=1,slots do
@@ -179,6 +218,44 @@ function R.scanBags()
     end
   end
   return count
+end
+-- Independent owner-inventory reports: unreadable slots in an unrelated bag must not
+-- wipe every count. The official count API includes the equipped reagent bag, excludes
+-- bank (including reagent/account banks) and counts items rather than charges.
+function R.itemCount(id)
+  local n=C_Item and number(R.safe(C_Item.GetItemCount,id,false,false,false,false))
+  if n and n>=0 and n<=1000 and n==math.floor(n) then return n end
+end
+function R.readSupplies(isLock)
+  local scan=R.scanBags()
+  local supplies={hs=-1,ss=-1,shards=-1,items={},sources={hs="unknown",ss="unknown",shards="unknown"}}
+  if scan then
+    supplies.items=scan.items
+    for _,k in ipairs({"hs","ss","shards"}) do
+      if scan[k]<=1000 then supplies[k]=scan[k];supplies.sources[k]="bags" end
+    end
+  end
+  local function group(list,k)
+    local total,complete=0,true
+    for _,id in ipairs(list) do
+      local n=R.itemCount(id)
+      if n==nil then complete=false
+      else total=total+n;if n>0 then supplies.items[id]=true end end
+    end
+    if complete and total<=1000 then
+      -- A complete scanned bag proves a positive count even if item count is
+      -- briefly stale. A complete item report may include newly equipped bags.
+      if supplies[k]<0 or total>=supplies[k] then
+        supplies[k]=total;supplies.sources[k]="itemCount"
+      end
+    end
+  end
+  group(R.HS,"hs")
+  if isLock then
+    group(R.SS,"ss")
+    group({R.shard},"shards")
+  end
+  return supplies
 end
 -- Returns observed end time or unknown (-1). No other player's item API is used.
 function R.cooldown(list,bag,kind,now)
@@ -218,10 +295,11 @@ end
 function R.sample(force)
   if not R.me or not R.model.members[R.me] then return end
   local now=R.now()
-  local bag=R.scanBags()
-  if bag then R.learnItemSpells(bag) end
-  local s={t=now,hs=bag and bag.hs or -1,ss=R.isLock and bag and bag.ss or -1,
-    shards=R.isLock and bag and bag.shards or -1,hcd=R.cooldown(R.HS,bag,"hs",now),
+  local bag=R.readSupplies(R.isLock)
+  R.lastSupplies=bag
+  R.learnItemSpells(bag)
+  local s={t=now,hs=bag.hs,ss=R.isLock and bag.ss or -1,
+    shards=R.isLock and bag.shards or -1,hcd=R.cooldown(R.HS,bag,"hs",now),
     scd=R.isLock and R.cooldown(R.SS,bag,"ss",now) or -1,curse=R.isLock and R.db.curse or "none"}
   M.state(R.model,R.me,s,now)
   local fingerprint=table.concat({s.hs,s.ss,s.shards,s.hcd,s.scd,s.curse},"|")
@@ -391,4 +469,7 @@ function R.debug()
   R.print(("v%s build=%s interface=%s group=%s auraRestricted=%s chatLocked=%s prefix=%s peers=%d/%d sent=%d recv=%d trades=%d blocked=%d errors=%d")
     :format(R.version,tostring(build),tostring(iface),tostring(R.channel()),tostring(R.auraRestricted()),tostring(R.chatLocked()),
       tostring(R.registered),v.lockReports,v.lockCount,R.stats.sent,R.stats.received,R.stats.trades,R.stats.blocked,R.stats.errors))
+  local s=R.readSupplies(R.isLock)
+  R.print(("inventory bags=0-%d HS=%d (%s) SS=%d (%s) shards=%d (%s) mode=%s hidden=%s"):format(
+    R.lastBagIndex(),s.hs,s.sources.hs,s.ss,s.sources.ss,s.shards,s.sources.shards,R.groupMode(),tostring(R.db.hidden)))
 end

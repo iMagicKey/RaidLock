@@ -21,3 +21,8 @@ Group names/IDs are retained transiently for coordination; own observed trade re
 
 ## Forever 1.60.2 metadata
 [Adventurer Talents Forever](https://www.curseforge.com/wow/addons/adventurer-talent-forever/files/10453250) and [VoxCodex](https://www.curseforge.com/wow/addons/voxcodex/files/10559451) report dual interface declarations 16001, 16002. Raid Lock 0.1.1-beta uses both declarations and retains conservative API guards. No live validation or claim of verified 1.60.2 functionality.
+
+## 0.1.2 inventory and curses
+- [Forever shard bag findings](https://github.com/thevariableK/Quantum-Seer/blob/main/notes/addons/warlock-tools-forever.md): item ID 6265 is treated as a reagent in Forever and can be stored in equipped bag 5.
+- [C_Item.GetItemCount](https://warcraft.wiki.gg/wiki/API:C_Item.GetItemCount): direct item count with bank, uses, reagent bank and account bank excluded.
+- [Forever spellbook](https://questing.wiki/wow-forever/spells/warlock/): current utility curse spell IDs and ranks, including Elements 440892. Native icons are retrieved via C_Spell.GetSpellTexture; fallback file IDs refer to the installed game assets, not copied images.

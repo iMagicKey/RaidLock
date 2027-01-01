@@ -3,7 +3,7 @@
 ## Notes: Compact warlock raid coordination: HS, SS, shards and curse assignments.
 ## Notes-ruRU: Координация чернокнижников: камни, осколки и проклятия.
 ## Author: iMagicKey
-## Version: 0.1.1-beta
+## Version: 0.1.2-beta
 ## SavedVariablesPerCharacter: RaidLockDB
 ## IconTexture: Interface\Icons\Spell_Shadow_SoulGem
 Data.lua

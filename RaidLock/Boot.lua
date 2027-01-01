@@ -12,6 +12,7 @@ local function setup()
     R.registered=result==0 or result==1 or R.safe(C_ChatInfo.IsAddonMessagePrefixRegistered,R.prefix)==true
   end
   R.createHUD()
+  R.createMinimap()
   for _,event in ipairs(events) do
     local ok=pcall(f.RegisterEvent,f,event)
     if not ok then R.stats.errors=R.stats.errors+1 end
@@ -24,11 +25,11 @@ local function setup()
   SlashCmdList.RAIDLOCK=function(msg)
     local cmd,arg=(msg or ""):match("^%s*(%S*)%s*(.-)%s*$");cmd=(cmd or ""):lower()
     if cmd=="" or cmd=="settings" then R.toggleOptions()
-    elseif cmd=="toggle" then R.db.hidden=not R.db.hidden;R.demo=false;R.render()
+    elseif cmd=="toggle" then R.toggleHUD()
     elseif cmd=="sync" then R.resync();R.render()
     elseif cmd=="demo" then R.demo=not R.demo;R.render();R.refreshOptions()
     elseif cmd=="debug" then R.debug()
-    elseif cmd=="reset" then R.db.x=R.defaults.x;R.db.y=R.defaults.y;R.db.hidden=false;R.position();R.render()
+    elseif cmd=="reset" then R.resetHUD()
     elseif cmd=="curse" and R.curseByID[arg] then R.selectCurse(arg)
     else R.print(R.L("cmd")) end
   end
@@ -39,6 +40,7 @@ f:SetScript("OnEvent",function(self,event,...)
     if ...~=name then return end
     self:UnregisterEvent("ADDON_LOADED");setup()
   elseif event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
+    if event=="PLAYER_ENTERING_WORLD" then R.createMinimap() end
     R.queue={};R.resync();R.scheduleSample(.5);R.render()
   elseif event=="PLAYER_REGEN_ENABLED" then
     R.refreshRoster();R.resync();R.scheduleSample(.25);R.render()

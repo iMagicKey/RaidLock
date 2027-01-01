@@ -1,3 +1,11 @@
+0.1.2-beta — 2027-01-01
+- Fixed Soul Shard counting: include the equipped reagent bag and retrieve independent owner counts with bank options disabled.
+- Recover hidden HUD on upgrade; separate solo/party/raid visibility rules; minimap launcher and manual show/hide.
+- Categorized settings and bilingual hover tooltips.
+- Correct Forever utility curse spell IDs and native icons; direct assignment selector.
+- Replaced unsupported glyphs in HUD and settings.
+- Live retesting pending.
+
 0.1.1-beta — 2026-12-31 (Moscow date)
 - Added dual TOC interface declarations for Forever 1.60.1 and 1.60.2.
 - Removed a redundant HS label from the default HUD.

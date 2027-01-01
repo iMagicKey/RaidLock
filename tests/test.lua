@@ -76,18 +76,34 @@ local sent={}
 C_ChatInfo={InChatMessagingLockdown=function()return chatlock end,SendAddonMessage=function(pre,msg,chan) sent[#sent+1]={pre,msg,chan};return 0 end}
 NUM_BAG_SLOTS=4
 local bags={{itemID=9421,stackCount=1},{itemID=6265,stackCount=4},{itemID=16896,stackCount=1},{itemID=19013,stackCount=1}}
-C_Container={GetContainerNumSlots=function(i)return i==0 and 5 or 0 end,GetContainerItemInfo=function(i,j)return i==0 and bags[j] or nil end}
+local reagentBag={{itemID=6265,stackCount=7}}
+local scanned={}
+C_Container={GetContainerNumSlots=function(i) scanned[i]=true;return i==0 and 5 or (i==5 and #reagentBag or 0) end,
+  GetContainerItemInfo=function(i,j)return i==0 and bags[j] or (i==5 and reagentBag[j] or nil) end}
 C_Item={GetItemSpell=function(id)return "item",id+100 end,GetItemCooldown=function()return 0,0,true end}
 C_Timer={After=function(_,fn)fn()end}
 C_UnitAuras={GetUnitAuraBySpellID=function(u,id) if u=="party2" and id==20765 then return {expirationTime=GetTime()+1400,sourceUnit="player"} end end}
 ERR_TRADE_COMPLETE="complete";ERR_TRADE_CANCELLED="cancel";ERR_TRADE_BAG_FULL="full";ERR_TRADE_TARGET_BAG_FULL="target full";ERR_TRADE_MAX_COUNT_EXCEEDED="limit";ERR_TRADE_TARGET_MAX_COUNT_EXCEEDED="target limit"
 local offered=true
 GetTradePlayerItemLink=function(i) if i==1 and offered then return "|Hitem:9421|h[Major Healthstone]|h" end end
-R.initDB();check(R.refreshRoster(),"roster refresh");eq(R.me,a,"player id");eq(R.senderID("Lock B-Test"),b,"full sender mapping")
+RaidLockDB={hidden=true,showParty=false,showSolo=true,curse="elements"}
+R.initDB()
+eq(R.db.hidden,false,"old hidden state recovered once");eq(R.db.showRaid,false,"legacy group rule migrated to raids")
+eq(R.db.showParty,false,"legacy party rule preserved");eq(R.db.curse,"elements","old assignment preserved");eq(R.db.schema,2,"new settings schema")
+R.db.hidden=true;R.initDB();eq(R.db.hidden,true,"new manual hidden state preserved");R.db.hidden=false;R.db.showParty=true;R.db.showRaid=true
+check(R.refreshRoster(),"roster refresh");eq(R.me,a,"player id");eq(R.senderID("Lock B-Test"),b,"full sender mapping")
+eq(R.groupMode(),"party","party visibility mode")
+IsInRaid=function()return true end;eq(R.groupMode(),"raid","raid visibility mode")
+IsInRaid=function()return false end;IsInGroup=function()return false end;eq(R.groupMode(),"solo","solo visibility mode")
+IsInRaid=function()return nil end;IsInGroup=function()return nil end;eq(R.groupMode(),"solo","last known group mode if restricted")
+IsInRaid=function()return false end;IsInGroup=function()return true end
 eq(R.db.showHSCD,false,"HS cooldown default off"); eq(R.db.showMissing,true,"missing on");eq(R.db.showReady,false,"ready hidden")
-eq(R.scanBags().hs,2,"all-rank bag scan");eq(R.scanBags().shards,4,"shard stack count")
+eq(R.scanBags().hs,2,"all-rank bag scan");eq(R.scanBags().shards,11,"shard stack count includes reagent bag")
+check(scanned[5] and not scanned[6] and not scanned[-1],"only equipped bags scanned");eq(R.lastBagIndex(),5,"Forever reagent bag included without total constant")
+NUM_TOTAL_EQUIPPED_BAG_SLOTS=5;eq(R.lastBagIndex(),5,"total equipped bag slots respected")
 eq(R.scanBags().ss,1,"SS count")
-R.sample(true);eq(R.model.peers[a].hs,2,"self data");eq(R.model.peers[a].shards,4,"self shards")
+R.sample(true);eq(R.model.peers[a].hs,2,"self data");eq(R.model.peers[a].shards,11,"self shards including reagents")
+local _,ownState=M.decode(R.queue.state.msg);eq(ownState.shards,11,"reagent bag count is synchronized")
 R.castSucceeded("player",9521);eq(R.db.cooldowns.hs,now+120,"own HS cast cache")
 R.scanAuras();eq(R.model.auras[c].expires,now+1400,"SS scanner");eq(R.model.auras[c].source,a,"SS source")
 restrict=true;eq(R.readSS("party2"),nil,"no reading in combat");check(not R.refreshRoster(),"preserve roster in combat")
@@ -110,7 +126,37 @@ check(hasLight,"HS cooldown enabled")
 -- Secret value in a populated bag must not be interpreted as zero.
 local token={};secrets[token]=true;bags[5]=token
 eq(R.scanBags(),nil,"secret item makes snapshot unknown")
+local APIcalls,bankFlags=0,true
+C_Item.GetItemCount=function(id,bank,uses,reagentBank,accountBank)
+  bankFlags=bankFlags and bank==false and uses==false and reagentBank==false and accountBank==false
+  APIcalls=APIcalls+1
+  if id==6265 then return 13 end
+  return nil
+end
+local supplied=R.readSupplies(true);eq(supplied.shards,13,"direct shard count independent of secret item")
+eq(supplied.hs,-1,"unreadable Healthstones remain unknown");eq(supplied.sources.shards,"itemCount","debug count source")
+R.sample(true);eq(R.model.peers[a].shards,13,"independent direct count reaches own model")
+check(APIcalls>0,"direct item API called");check(bankFlags,"count excludes banks and charges")
+C_Item.GetItemCount=function(id) if id==6265 then return 0 end end
+eq(R.readSupplies(true).shards,0,"known zero distinct from unknown")
+C_Item.GetItemCount=function(id) if id==6265 then return token end end
+eq(R.readSupplies(true).shards,-1,"secret direct value plus unreadable bags remains unknown")
 bags[5]=nil
+C_Item.GetItemCount=function(id) if id==6265 then return 0 end end
+eq(R.readSupplies(true).shards,11,"positive equipped-bag evidence survives briefly stale direct zero")
+C_Item.GetItemCount=nil
+-- Exact Forever curse IDs and native textures; stable wire IDs stay compatible.
+eq(R.curseByID.elements.spell,440892,"new Forever Elements rank one")
+eq(R.curseByID.tongues.spell,1714,"Tongues correct spell")
+C_Spell={GetSpellName=function(id) if id==440892 then return "Проклятие стихий" end end,
+  GetSpellTexture=function(id) if id==440892 then return 615099 end end}
+eq(R.curseName("elements"),"Проклятие стихий","native client curse name")
+eq(R.curseIcon("elements"),615099,"native Elements icon")
+eq(R.curseIcon("weakness"),136138,"fallback native texture")
+eq(R.curseIcon("recklessness"),136225,"recklessness native fallback")
+eq(R.curseIcon("tongues"),136140,"tongues native fallback")
+R.db.language="en";eq(R.curseName("elements"),"Curse of the Elements","manual language uses correct English label")
+R.db.language=old
 R.demo=false
 -- Validate defaults are translated in both languages.
 for _,loc in pairs(R.locales) do for _,k in ipairs({"showMissing","showUnknown","showReady","showHSCD","showSS","showSSCD","showStock","stockShards","stockHS","stockSS","showCurses","showNonWarlock","share","locked","hide","settings","preview"}) do
@@ -128,6 +174,9 @@ end
 function Methods:SetSize(w,h) self.w,self.h=w,h end
 function Methods:SetHeight(h) self.h=h end
 function Methods:GetHeight() return self.h end
+function Methods:GetWidth() return self.w end
+function Methods:GetCenter() return 100,100 end
+function Methods:SetTexture(t) self.texture=t end
 function Methods:GetEffectiveScale()return 1 end
 function Methods:GetLeft()return 30 end
 function Methods:GetTop()return 800 end
@@ -143,7 +192,7 @@ function Methods:SetVerticalScroll(x)self.scroll=x end
 function Methods:RegisterEvent(event)self.events=self.events or {};self.events[event]=true end
 function Methods:UnregisterEvent(event)self.events[event]=nil end
 CreateFrame=function(_,name) local f=widget();lastFrame=f; if name then frames[name]=f end;return f end
-UIParent=widget(); UISpecialFrames={}; STANDARD_TEXT_FONT="font"
+UIParent=widget(); Minimap=widget(); Minimap:SetSize(140,140); GetCursorPosition=function()return 170,100 end; UISpecialFrames={}; STANDARD_TEXT_FONT="font"
 RAID_CLASS_COLORS={WARLOCK={r=.7,g=.5,b=1}}
 C_Timer.NewTicker=function()end
 C_ChatInfo.RegisterAddonMessagePrefix=function()return 0 end
@@ -157,6 +206,37 @@ R.selectCurse("recklessness");eq(R.db.curse,"recklessness","real selection callb
 R.options.preview.scripts.OnClick();check(R.demo,"preview callback enabled")
 R.options.preview.scripts.OnClick();check(not R.demo,"preview callback disabled")
 R.options.close.scripts.OnClick();check(not R.options:IsShown(),"options close callback")
+R.openOptions("curses");eq(R.options.selected,"curses","direct category selection")
+eq(#R.optionSections,6,"six categories")
+for _,section in ipairs(R.optionSections) do
+  eq(R.options.pages[section.id]:IsShown(),section.id=="curses","only selected section visible")
+  for _,k in ipairs(section.checks) do
+    check(R.options.checks[k].tipKey=="tip_"..k and R.locales.en["tip_"..k] and R.locales.ru["tip_"..k],"localized hover help "..k)
+  end
+end
+for _,id in ipairs({"weakness","elements","recklessness","tongues"}) do
+  local cb=R.options.curseButtons[id];check(cb and cb.icon and cb.icon.texture==R.curseIcon(id),"native curse texture "..id)
+  cb.scripts.OnClick();eq(R.db.curse,id,"direct curse selection "..id)
+end
+R.options.preview.scripts.OnClick(); R.options.close.scripts.OnClick()
+check(R.demo and R.hud:IsShown(),"closing settings keeps preview visible")
+R.demo=false;R.render()
+R.createMinimap();local mini=R.minimap;check(mini and mini:IsShown(),"minimap button independent")
+R.hud.hideBtn.scripts.OnClick();check(R.db.hidden and not R.hud:IsShown(),"manual HUD hide");check(mini:IsShown(),"minimap remains visible")
+mini.scripts.OnClick(mini,"LeftButton");check(not R.db.hidden and R.hud:IsShown(),"left click recovers HUD")
+mini.scripts.OnClick(mini,"RightButton");check(R.options:IsShown(),"right click opens settings")
+R.options.close.scripts.OnClick();check(R.hud:IsShown(),"closing settings keeps live HUD")
+R.db.showParty=false;R.render();check(not R.hud:IsShown(),"party rule")
+mini.scripts.OnClick(mini,"LeftButton");eq(R.options.selected,"display","blocked HUD opens visibility options")
+R.options.close.scripts.OnClick()
+IsInRaid=function()return true end;R.db.showRaid=true;R.render();check(R.hud:IsShown(),"raid independent of party setting")
+R.db.showRaid=false;R.render();check(not R.hud:IsShown(),"raid rule")
+IsInRaid=function()return false end;IsInGroup=function()return false end
+R.db.showSolo=true;R.render();check(R.hud:IsShown(),"solo enabled")
+R.db.showSolo=false;R.render();check(not R.hud:IsShown(),"solo disabled")
+R.db.showSolo=true;R.db.showParty=true;R.db.showRaid=true;IsInGroup=function()return true end
+mini.scripts.OnDragStart(mini);mini.scripts.OnDragStop(mini);eq(R.db.minimapAngle,0,"drag persists angle")
+R.db.hidden=true;R.resetHUD();check(R.hud:IsShown() and not R.db.hidden,"reset restores HUD")
 assert(loadfile("RaidLock/Boot.lua"))("RaidLock",R)
 local boot=lastFrame;boot.scripts.OnEvent(boot,"ADDON_LOADED","RaidLock")
 check(boot.events.CHAT_MSG_ADDON,"boot registered sync")
