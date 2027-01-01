@@ -1,3 +1,13 @@
+0.2.0-beta — 2027-01-01
+- Context-aware Smart HUD: manual visibility resets on a new context, separate automatic rules and compact combat icon tiles.
+- Ready Check and failed encounter preparation; optional personal demon, Sacrifice and weapon stone checks.
+- Shared summon queue with request detection, claim/release/complete and cancel; coordinated HS subgroups and planned SS recipients.
+- Shard budget and configurable reserve, optional local session statistics.
+- Native texture resolution, square icon sizing and symmetric cropping; /rl icons diagnostic gallery.
+- Eight bilingual settings categories and separate raid tasks window; /rl auto, tasks, ready, icons, stats.
+- Basic RL1 reports remain compatible with older peers; new coordination requires this version.
+- Local mock testing passed. Forever multiplayer and actual in-client visual verification pending.
+
 0.1.2-beta — 2027-01-01
 - Fixed Soul Shard counting: include the equipped reagent bag and retrieve independent owner counts with bank options disabled.
 - Recover hidden HUD on upgrade; separate solo/party/raid visibility rules; minimap launcher and manual show/hide.

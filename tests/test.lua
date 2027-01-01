@@ -2,7 +2,7 @@
 local R={}; local n=0
 local function check(v,label) n=n+1; if not v then error("FAIL "..label,2) end end
 local function eq(a,b,label) check(a==b,label.." expected "..tostring(b).." got "..tostring(a)) end
-for _,file in ipairs({"Data.lua","Model.lua","Core.lua","UI.lua"}) do assert(loadfile("RaidLock/"..file))("RaidLock",R) end
+for _,file in ipairs({"Data.lua","Model.lua","Core.lua","Coordination.lua","Readiness.lua","UI.lua"}) do assert(loadfile("RaidLock/"..file))("RaidLock",R) end
 local M=R.Model
 local a,b,c="Player-1-00000001","Player-1-00000002","Player-1-00000003"
 local now=100000
@@ -88,9 +88,9 @@ local offered=true
 GetTradePlayerItemLink=function(i) if i==1 and offered then return "|Hitem:9421|h[Major Healthstone]|h" end end
 RaidLockDB={hidden=true,showParty=false,showSolo=true,curse="elements"}
 R.initDB()
-eq(R.db.hidden,false,"old hidden state recovered once");eq(R.db.showRaid,false,"legacy group rule migrated to raids")
-eq(R.db.showParty,false,"legacy party rule preserved");eq(R.db.curse,"elements","old assignment preserved");eq(R.db.schema,2,"new settings schema")
-R.db.hidden=true;R.initDB();eq(R.db.hidden,true,"new manual hidden state preserved");R.db.hidden=false;R.db.showParty=true;R.db.showRaid=true
+eq(R.db.hidden,nil,"old persistent hidden state removed");eq(R.db.showRaid,false,"legacy group rule migrated to raids")
+eq(R.db.showParty,false,"legacy party rule preserved");eq(R.db.curse,"elements","old assignment preserved");eq(R.db.schema,3,"new settings schema")
+R.db.hidden=true;R.initDB();eq(R.db.hidden,nil,"hidden state never persists across reload");R.db.showParty=true;R.db.showRaid=true;R.Coord.init();R.Ready.init()
 check(R.refreshRoster(),"roster refresh");eq(R.me,a,"player id");eq(R.senderID("Lock B-Test"),b,"full sender mapping")
 eq(R.groupMode(),"party","party visibility mode")
 IsInRaid=function()return true end;eq(R.groupMode(),"raid","raid visibility mode")
@@ -115,6 +115,16 @@ check(R.db.receipts[c]==now,"receipt saved")
 R.receive(R.prefix,M.encodeState(state(now,0)),"PARTY","Healer-Test");eq(M.hs(R.model,c,now),"missing","same second owner report overrides")
 R.receive(R.prefix,M.encodeState(state(now,1,"elements")),"PARTY","Lock B-Test");eq(R.model.peers[b].curse,"elements","sync curse")
 R.receive(R.prefix,M.encodeState(state(now,1,"doom")),"PARTY","Unknown-Test");eq(R.model.peers[b].curse,"elements","outsider ignored")
+R.receive(R.prefix,table.concat({"RL1","X",now,1,2,c},"|"),"PARTY","Lock B-Test")
+eq(R.Coord.view(R.model,now).ssPlans[1].target,c,"coordination extension integrated with verified sender")
+local extBefore=R.stats.received
+R.receive(R.prefix,table.concat({"RL1","X",now,2,2,c},"|"),"RAID","Lock B-Test")
+eq(R.stats.received,extBefore,"extension rejects wrong channel")
+check(R.Coord.chat("123","Healer-Test"),"local chat request via current group")
+eq(#R.Coord.view(R.model,now).summons,1,"summon request added")
+check(R.Coord.claim(c),"claim local task");check(R.Coord.complete(c),"complete local task")
+eq(R.Ready.stats.summons,1,"completion stat tool integration")
+eq(R.Ready.stats.hs,1,"verified trade stat integration")
 R.registered=true;R.queueMessage("hello",M.hello());chatlock=true;R.flush();eq(#sent,0,"no forbidden message")
 chatlock=false;R.flush();eq(#sent,1,"queued message transmitted after unlock")
 local old=R.db.language;R.db.language="ru";eq(R.L("unknown"),"Нет данных","ru localization");R.db.language="en";eq(R.L("unknown"),"Unknown","en localization");R.db.language=old
@@ -157,6 +167,15 @@ eq(R.curseIcon("recklessness"),136225,"recklessness native fallback")
 eq(R.curseIcon("tongues"),136140,"tongues native fallback")
 R.db.language="en";eq(R.curseName("elements"),"Curse of the Elements","manual language uses correct English label")
 R.db.language=old
+-- API-native icons first, verified game paths or numeric ID fallback if unavailable.
+C_Item.GetItemIconByID=function(id) if id==6265 then return 98765 elseif id==9421 then return 123456 end end
+C_Spell.GetSpellTexture=function(id) if id==440892 then return 615099 elseif id==1326140 then return 137555 elseif id==20707 then return 136210 end end
+eq(R.icon("shard"),98765,"native shard item texture wins")
+eq(R.icon("hs"),123456,"native healthstone item texture wins")
+eq(R.icon("summon"),137555,"current Forever summon spell texture")
+eq(R.icon("ss"),136210,"native SS spell texture")
+for key in pairs(R.iconDefs) do check(R.validIcon(R.icon(key)),"native or path fallback "..key) end
+check(not R.validIcon(134400) and not R.validIcon(0) and not R.validIcon("broken") and not R.validIcon(math.huge),"invalid icons rejected")
 R.demo=false
 -- Validate defaults are translated in both languages.
 for _,loc in pairs(R.locales) do for _,k in ipairs({"showMissing","showUnknown","showReady","showHSCD","showSS","showSSCD","showStock","stockShards","stockHS","stockSS","showCurses","showNonWarlock","share","locked","hide","settings","preview"}) do
@@ -177,6 +196,9 @@ function Methods:GetHeight() return self.h end
 function Methods:GetWidth() return self.w end
 function Methods:GetCenter() return 100,100 end
 function Methods:SetTexture(t) self.texture=t end
+function Methods:SetTexCoord(a,b,c,d) self.tex={a,b,c,d} end
+function Methods:SetEnabled(v) self.enabled=v end
+function Methods:IsEnabled() return self.enabled~=false end
 function Methods:GetEffectiveScale()return 1 end
 function Methods:GetLeft()return 30 end
 function Methods:GetTop()return 800 end
@@ -207,7 +229,7 @@ R.options.preview.scripts.OnClick();check(R.demo,"preview callback enabled")
 R.options.preview.scripts.OnClick();check(not R.demo,"preview callback disabled")
 R.options.close.scripts.OnClick();check(not R.options:IsShown(),"options close callback")
 R.openOptions("curses");eq(R.options.selected,"curses","direct category selection")
-eq(#R.optionSections,6,"six categories")
+eq(#R.optionSections,8,"eight categorized settings sections")
 for _,section in ipairs(R.optionSections) do
   eq(R.options.pages[section.id]:IsShown(),section.id=="curses","only selected section visible")
   for _,k in ipairs(section.checks) do
@@ -222,24 +244,77 @@ R.options.preview.scripts.OnClick(); R.options.close.scripts.OnClick()
 check(R.demo and R.hud:IsShown(),"closing settings keeps preview visible")
 R.demo=false;R.render()
 R.createMinimap();local mini=R.minimap;check(mini and mini:IsShown(),"minimap button independent")
-R.hud.hideBtn.scripts.OnClick();check(R.db.hidden and not R.hud:IsShown(),"manual HUD hide");check(mini:IsShown(),"minimap remains visible")
-mini.scripts.OnClick(mini,"LeftButton");check(not R.db.hidden and R.hud:IsShown(),"left click recovers HUD")
+R.hud.hideBtn.scripts.OnClick();check(R.manualHUD==false and not R.hud:IsShown(),"manual HUD hide");check(mini:IsShown(),"minimap remains visible")
+local _,epochBefore=R.visibilityContext();R.refreshRoster();R.render()
+eq(select(2,R.visibilityContext()),epochBefore,"ordinary roster update keeps epoch")
+check(not R.hud:IsShown(),"ordinary roster update respects manual hide")
+mini.scripts.OnClick(mini,"LeftButton");check(R.manualHUD==true and R.hud:IsShown(),"left click recovers HUD")
 mini.scripts.OnClick(mini,"RightButton");check(R.options:IsShown(),"right click opens settings")
 R.options.close.scripts.OnClick();check(R.hud:IsShown(),"closing settings keeps live HUD")
-R.db.showParty=false;R.render();check(not R.hud:IsShown(),"party rule")
-mini.scripts.OnClick(mini,"LeftButton");eq(R.options.selected,"display","blocked HUD opens visibility options")
-R.options.close.scripts.OnClick()
-IsInRaid=function()return true end;R.db.showRaid=true;R.render();check(R.hud:IsShown(),"raid independent of party setting")
+R.manualHUD=nil;R.db.showParty=false;R.render();check(not R.hud:IsShown(),"party auto rule")
+mini.scripts.OnClick(mini,"LeftButton");check(R.hud:IsShown(),"manual show works even when auto rule off")
+R.hud.hideBtn.scripts.OnClick();check(not R.hud:IsShown(),"explicit hide in party")
+IsInRaid=function()return true end;R.db.showRaid=true;R.render();check(R.hud:IsShown(),"raid transition clears old manual hide even if party rule off")
+eq(R.manualHUD,nil,"new context uses automatic rule")
+check(select(2,R.visibilityContext())>epochBefore,"context epoch advances on raid conversion")
+-- A raid with <=5 members is still a raid, not a party. Capture real subgroups.
+GetNumGroupMembers=function()return 3 end
+for i,k in ipairs({"player","party1","party2"}) do ids["raid"..i]=ids[k];ns["raid"..i]=ns[k] end
+local oldClass=UnitClass;UnitClass=function(u) if u=="raid1" or u=="raid2" then return "Warlock","WARLOCK" end;return oldClass(u) end
+GetRaidRosterInfo=function(i)return ns["raid"..i],0,i==3 and 2 or 1,60,"Class",i<3 and "WARLOCK" or "PRIEST","Zone",true end
+check(R.refreshRoster(),"active raid roster uses raid units")
+eq(R.model.members[c].subgroup,2,"raid subgroup captured for HS assignments")
+R.hideHUD();R.groupEvent("GROUP_JOINED",1,"Party-1-new");R.refreshRoster();R.render()
+check(R.hud:IsShown(),"confirmed new raid resets manual hide")
+GetNumGroupMembers=nil
 R.db.showRaid=false;R.render();check(not R.hud:IsShown(),"raid rule")
 IsInRaid=function()return false end;IsInGroup=function()return false end
 R.db.showSolo=true;R.render();check(R.hud:IsShown(),"solo enabled")
 R.db.showSolo=false;R.render();check(not R.hud:IsShown(),"solo disabled")
 R.db.showSolo=true;R.db.showParty=true;R.db.showRaid=true;IsInGroup=function()return true end
 mini.scripts.OnDragStart(mini);mini.scripts.OnDragStop(mini);eq(R.db.minimapAngle,0,"drag persists angle")
-R.db.hidden=true;R.resetHUD();check(R.hud:IsShown() and not R.db.hidden,"reset restores HUD")
+R.hideHUD();R.resetHUD();check(not R.hud:IsShown(),"position reset preserves session hide")
+R.manualHUD=nil;R.render();check(R.hud:IsShown(),"return to automatic visibility")
+R.refreshRoster();R.sample(true)
+restrict=true;R.render();check(R.hud.compact,"combat compact mode selected")
+check(R.hud.compactPanel:IsShown() and not R.hud.scroll:IsShown(),"combat uses icon tile strip")
+check(#R.hud.tiles>0 and R.hud.h<=125,"compact HUD at most two rows")
+for _,b in ipairs(R.hud.tiles) do
+  check(b.icon.w==22 and b.icon.h==22,"combat tile native square")
+  check(b.icon.tex[1]==b.icon.tex[3] and b.icon.tex[2]==b.icon.tex[4],"combat tile symmetric crop")
+  if b.icon:IsShown() then check(R.validIcon(b.icon.texture),"combat tile valid native texture") end
+end
+local compact=R.makeRows(R.model,now,true)
+for _,r in ipairs(compact) do check(r.left~="Healer","compact omits individual players") end
+restrict=false;R.render();check(not R.hud.compact,"combat end restores detailed mode")
+check(R.hud.scroll:IsShown() and not R.hud.compactPanel:IsShown(),"detailed mode restores scroller")
+for _,k in ipairs({"budgetHS","budgetSummons","budgetSS","budgetGroupReserve","useAutoVisibility","tip_useAutoVisibility"}) do
+  check(R.locales.en[k] and R.locales.ru[k],"new control localized "..k)
+end
+R.hideHUD();R.options.autoVisibility.scripts.OnClick()
+check(R.manualHUD==nil and R.hud:IsShown(),"return to automatic via settings")
+R.openIconAudit();check(R.iconAudit:IsShown(),"icon inspection gallery opens")
+for _,card in ipairs(R.iconAudit.cards) do
+  local icon=card.button.icon;check(icon.w==icon.h and icon.w>=40,"gallery icon square")
+  check(R.validIcon(icon.texture),"gallery native texture")
+  check(icon.tex and icon.tex[1]>=0 and icon.tex[2]<=1 and icon.tex[3]==icon.tex[1] and icon.tex[4]==icon.tex[2],"symmetric native crop")
+end
+R.iconAudit.close.scripts.OnClick()
+R.openTasks("summons");check(R.tasks:IsShown(),"task window opens")
+eq(R.tasks.selected,"summons","queue task tab")
+R.openTasks("assignments");eq(R.tasks.selected,"assignments","assignments tab")
+R.openTasks("ready");eq(R.tasks.selected,"ready","readiness tab")
+R.tasks.close.scripts.OnClick()
 assert(loadfile("RaidLock/Boot.lua"))("RaidLock",R)
 local boot=lastFrame;boot.scripts.OnEvent(boot,"ADDON_LOADED","RaidLock")
 check(boot.events.CHAT_MSG_ADDON,"boot registered sync")
+check(boot.events.READY_CHECK and boot.events.ENCOUNTER_END and boot.events.GROUP_JOINED and boot.events.CHAT_MSG_RAID,"new events registered")
+boot.scripts.OnEvent(boot,"READY_CHECK","Raider",30);check(R.Ready.isActive(now),"real ready check event opens readiness")
+boot.scripts.OnEvent(boot,"READY_CHECK_FINISHED");check(not R.Ready.isActive(now),"ready check finishes")
+boot.scripts.OnEvent(boot,"ENCOUNTER_END",1,"Boss",1,3,0);check(R.Ready.isActive(now),"failed encounter triggers preparation")
+boot.scripts.OnEvent(boot,"ENCOUNTER_START");check(not R.Ready.isActive(now),"new encounter ends preparation")
+boot.scripts.OnEvent(boot,"CHAT_MSG_PARTY","123","Healer-Test");eq(#R.Coord.view(R.model,now).summons,1,"boot readable group chat request")
+
 check(not boot.events.COMBAT_LOG_EVENT_UNFILTERED,"no restricted combat log event")
 check(type(SlashCmdList.RAIDLOCK)=="function","slash registered")
 SlashCmdList.RAIDLOCK("demo");check(R.demo,"slash preview")

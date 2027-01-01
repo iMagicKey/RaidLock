@@ -26,3 +26,10 @@ Group names/IDs are retained transiently for coordination; own observed trade re
 - [Forever shard bag findings](https://github.com/thevariableK/Quantum-Seer/blob/main/notes/addons/warlock-tools-forever.md): item ID 6265 is treated as a reagent in Forever and can be stored in equipped bag 5.
 - [C_Item.GetItemCount](https://warcraft.wiki.gg/wiki/API:C_Item.GetItemCount): direct item count with bank, uses, reagent bank and account bank excluded.
 - [Forever spellbook](https://questing.wiki/wow-forever/spells/warlock/): current utility curse spell IDs and ranks, including Elements 440892. Native icons are retrieved via C_Spell.GetSpellTexture; fallback file IDs refer to the installed game assets, not copied images.
+
+
+## 0.2.0 readiness, coordination and textures
+- [READY_CHECK](https://warcraft.wiki.gg/wiki/Event:READY_CHECK) and [ENCOUNTER_END](https://warcraft.wiki.gg/wiki/Event:ENCOUNTER_END): event-based preparation, not automated answers.
+- [Native item texture](https://warcraft.wiki.gg/wiki/API:C_Item.GetItemIconByID) and [native spell texture](https://warcraft.wiki.gg/wiki/API:C_Spell.GetSpellTexture): resolve from client APIs, validate FileIDs and use native paths as fallback; square display and symmetric insets. The icon audit helps verify real client rendering.
+- [UnitCreatureFamily](https://warcraft.wiki.gg/wiki/API:UnitCreatureFamily), [main-hand temporary enchant API](https://warcraft.wiki.gg/wiki/API:C_Item.GetWeaponEnchantInfo): optional personal preparation checks, guarded against unavailable/restricted values.
+- Extended RL1 protocol: Q (summon operations) and X (assignment snapshots) are separate from existing H/S/G/A. Only readable, validated group-roster data; scoped to the current group, bounded TTL and deterministic claim conflict resolution. Descriptive tasks, never protected actions.

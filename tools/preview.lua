@@ -1,11 +1,11 @@
 -- Illustrative renders of the actual default preview model, not game screenshots.
 local R={}
 function loadpart(p) assert(loadfile('RaidLock/'..p..'.lua'))('RaidLock',R) end
-loadpart('Data'); loadpart('Model'); loadpart('Core'); loadpart('UI')
+loadpart('Data'); loadpart('Model'); loadpart('Core'); loadpart('Coordination'); loadpart('Readiness'); loadpart('UI')
 R.db={};for k,v in pairs(R.defaults) do R.db[k]=v end;R.db.language='en'
 R.now=function() return 100000 end;R.demo=true;R.isLock=true
 RAID_CLASS_COLORS={WARLOCK={r=.53,g=.53,b=.93},WARRIOR={r=.78,g=.61,b=.43},ROGUE={r=1,g=.96,b=.41},PRIEST={r=1,g=1,b=1},MAGE={r=.41,g=.80,b=.94}}
-local rows=R.makeRows(R.previewModel(),R.now())
+local model=R.previewModel(); local rows=R.makeRows(model,R.now(),false)
 local function escape(s) return (tostring(s):gsub('&','&amp;'):gsub('<','&lt;'):gsub('>','&gt;')) end
 local function hex(c) return string.format('#%02x%02x%02x',math.floor(c[1]*255+.5),math.floor(c[2]*255+.5),math.floor(c[3]*255+.5)) end
 local function begin(path,w,h)
@@ -27,10 +27,11 @@ local function label(f,title,sub,w)
  txt(f,30,64,sub,12,'#b3aabb')
  txt(f,w-30,40,'RAID LOCK  /  '..R.version,10,'#b3aabb','end')
 end
-local f=begin('media/preview-hud.svg',640,590)
+local shown=math.min(12,#rows)
+local f=begin('media/preview-hud.svg',640,710)
 label(f,'Compact raid HUD','Interface preview • sample data, not an in-game screenshot',640)
-f:write('<g transform="translate(50,90) scale(2)">')
-rect(f,0,0,270,35+#rows*19,'#100d19','#47375f',1)
+f:write('<g transform="translate(50,90) scale(1.95)">')
+rect(f,0,0,270,35+shown*21,'#100d19','#47375f',1)
 txt(f,7,18,'Raid Lock',13,'#c2a0f7','start','bold')
 txt(f,212,17,'PREVIEW',11,'#69d587','end')
 btn(f,221,4,23,20,'...');btn(f,246,4,20,20,'X')
@@ -38,45 +39,46 @@ rect(f,5,27,260,1,'#47375f')
 local iconColors={'#77e4a4','#c587f6','#b58cf3','#e5bc7b'}
 local n=0
 for i,r in ipairs(rows) do
- local y=30+(i-1)*19
+ if i>shown then break end
+ local y=30+(i-1)*21
  if r.ico then
-  n=n+1;rect(f,8,y+2,15,15,'#20162e','#554071',2)
+  n=n+1;rect(f,8,y+2,18,18,'#20162e','#554071',2)
   f:write(('<path d="M 15.5 %s l 6 6 -6 6 -6 -6 z" fill="%s"/>'):format(y+3,iconColors[(n-1)%#iconColors+1]))
  end
- txt(f,27,y+13,r.left,10.5,hex(r.color or {.92,.91,.96}))
+ txt(f,32,y+13,r.left,10.5,hex(r.color or {.92,.91,.96}))
  txt(f,261,y+13,r.right,10.5,hex(r.rightColor or {.92,.91,.96}),'end')
 end
-f:write('</g>');txt(f,30,570,'Illustrative icons and fonts; layout and rows derived from the addon preview model.',11,'#b3aabb');f:write('</svg>');f:close()
+f:write('</g>');txt(f,30,690,'Illustrative icons and fonts; layout and rows derived from the addon preview model.',11,'#b3aabb');f:write('</svg>');f:close()
 -- New categorized settings, illustrated with the Curses page selected.
-f=begin('media/preview-settings.svg',840,650)
-label(f,'Categorized settings and curse assignments','Interface illustration - sample data, not an in-game screenshot',840)
-f:write('<g transform="translate(30,85) scale(1.2)">')
-rect(f,0,0,640,440,'#100d19','#47375f',1)
-txt(f,12,23,'Raid Lock - Settings',16,'#c2a0f7','start','bold');btn(f,608,7,25,25,'X')
+f=begin('media/preview-settings.svg',880,735)
+label(f,'Categorized settings and curse assignments','Interface illustration - sample data, not an in-game screenshot',880)
+f:write('<g transform="translate(30,85) scale(1.24)">')
+rect(f,0,0,660,500,'#100d19','#47375f',1)
+txt(f,12,23,'Raid Lock - Settings',16,'#c2a0f7','start','bold');btn(f,628,7,25,25,'X')
 txt(f,14,47,R.L('hintTitle'),11,'#9695a9')
 local selected="curses"
 for i,s in ipairs(R.optionSections) do
  btn(f,14,64+(i-1)*38,162,32,R.L(s.key),'start',s.id==selected and '#69d587' or '#ebe8f1')
 end
-rect(f,186,64,440,320,'#100d19','#47375f',1)
+rect(f,186,64,460,380,'#100d19','#47375f',1)
 txt(f,198,88,R.L('sectionCurses'),15,'#c2a0f7')
 for _,s in ipairs(R.optionSections) do
  if s.id==selected then for i,k in ipairs(s.checks) do
-  local flag=R.db[k];btn(f,198,106+(i-1)*30,416,27,(flag and '[x]  ' or '[ ]  ')..R.L(k),'start',flag and '#69d587' or '#9695a9',10.7)
+  local flag=R.db[k];btn(f,198,106+(i-1)*30,436,27,(flag and '[x]  ' or '[ ]  ')..R.L(k),'start',flag and '#69d587' or '#9695a9',10.7)
  end end
 end
-txt(f,198,184,R.L('assign')..': '..R.curseName('elements'),12,'#c2a0f7')
+txt(f,198,180,R.L('assign')..': '..R.curseName('elements'),12,'#c2a0f7')
 local i=0
 for _,c in ipairs(R.curses) do
  if c.id=='none' or c.exclusive then
-  local x,y=198+(i%2)*212,194+math.floor(i/2)*48
-  rect(f,x,y,204,42,'#171222',c.id=='elements' and '#69d587' or '#47375f',1)
+  local x,y=198+(i%2)*222,194+math.floor(i/2)*48
+  rect(f,x,y,214,42,'#171222',c.id=='elements' and '#69d587' or '#47375f',1)
   if c.id~='none' then rect(f,x+7,y+10,22,22,'#38294e','#554071',2);txt(f,x+18,y+25,'*',15,'#c2a0f7','middle') end
   txt(f,x+(c.id=='none' and 8 or 36),y+25,R.curseName(c.id),10.2,c.id=='elements' and '#69d587' or '#ebe8f1')
   i=i+1
  end
 end
-btn(f,14,393,162,27,R.L('hide'));btn(f,186,393,130,27,R.L('demo')..' [x]')
-txt(f,326,410,R.L('preview'),11,'#69d587')
-txt(f,626,433,R.version..' - '..R.L('beta'),10,'#9695a9','end')
-f:write('</g>');txt(f,30,635,'Illustrative icons; the client uses native spell textures.',11,'#b3aabb');f:write('</svg>');f:close()
+btn(f,14,451,162,27,R.L('hide'));btn(f,186,451,130,27,R.L('demo')..' [x]')
+txt(f,326,468,R.L('preview'),11,'#69d587')
+txt(f,646,492,R.version..' - '..R.L('beta'),10,'#9695a9','end')
+f:write('</g>');txt(f,30,718,'Illustrative icons; the client uses native spell textures.',11,'#b3aabb');f:write('</svg>');f:close()

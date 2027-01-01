@@ -1,24 +1,25 @@
-RAID LOCK — beta 0.1.2-beta
-World of Warcraft: Forever 1.60.1–1.60.2 / Interface 16001, 16002 ONLY.
-Install: unzip into Forever's Interface/AddOns so RaidLock/RaidLock.toc exists.
-Enable Raid Lock in AddOns. Run /raidlock (or /rl) to configure.
-Default: only confirmed missing HS, collapsed unknown count, active SS,
-warlock supply totals (Soul Shards, HS, SS) and curse assignments.
-Optional: HS and SS cooldowns, carried stones, detailed supplies, language,
-scale, separate solo/party/raid visibility and position lock. Settings are
-grouped by category and have hover help. Left-click the minimap icon to
-show/hide HUD; right-click for settings; drag to move. Closing settings
-does not hide the HUD. Click stock/unknown/curse headers to expand.
-Select your planned curse directly by its official spell icon/name.
-Soul Shards in the equipped reagent bag count; bank items do not.
-Non-warlocks send their available own state in the background by default;
-they can turn it off or show the HUD in settings. No dependencies.
-Commands: /rl demo, /rl sync, /rl toggle, /rl reset, /rl debug.
-Limitations: a successful trade is an estimate, not a remote bag query.
-Without an owner report or recorded trade, HS is unknown. Estimated
-issuance expires after 15 min. Fresh peer reports expire after 100 s.
-Forever may hide auras or stop messages in combat. SS timers may show ~
-(last known); aura loss may only be detected later. HS/SS CDs are best
-effort, optional and may be unknown. No combat log or protected actions.
-This update passed local mock checks and awaits live-client retesting.
+RAID LOCK — beta 0.2.0-beta
+Target: World of Warcraft: Forever 1.60.1–1.60.2 (16001, 16002).
+Unzip into Interface/AddOns so RaidLock/RaidLock.toc exists. Enable addon.
+Use /rl for settings. Left-click minimap icon: show/hide; right-click:
+settings; drag to move. Closing settings does not hide the HUD.
+Fresh installs: show in parties and raids, hide solo. Retain prior rules.
+Manual visibility applies to this group context; /rl auto restores rules.
+Combat: compact square native icons, hover for details. Ready Check and
+failed encounters: preparation overview. Configure eight settings pages.
+Tasks: /rl tasks. Summons: request/claim/release/complete/cancel; exact
+English/Russian requests (e.g. 123) can be recognized in readable group chat.
+Assign HS subgroups and planned SS recipients. Assignments are declarations,
+not proof of a cast, delivery or arrival. No gameplay automation.
+Prepare: /rl ready. Check missing/unknown HS, observed SS, curse/assignment
+conflicts, pending summons, Shard budget and reserve. Personal demon,
+Sacrifice, Firestone/Spellstone checks and /rl stats are optional.
+Share supplies and selected curses with addon peers. No direct remote
+inventory access; successful trade estimates last 15 min and owner reports
+100 s. Restricted data is unknown; ~ means last known/partial. Actual
+cooldowns and SS removal may be unavailable in combat. Bank excluded.
+Native icon gallery: /rl icons (hover for texture IDs or paths).
+Other commands: /rl demo, /rl sync, /rl toggle, /rl reset, /rl debug.
+Automatic English/Russian client language; English fallback.
+Local tests passed; visual and multiplayer verification in Forever pending.
 Source: https://github.com/iMagicKey/RaidLock

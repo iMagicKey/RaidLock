@@ -1,13 +1,13 @@
-# Test status — 0.1.2-beta
+# Test status — 0.2.0-beta
 
-Target: World of Warcraft: Forever **1.60.1–1.60.2**, Interface 16001, 16002, same client family as Nemesis.
-Local Lua syntax and deterministic mocked tests are available. They are not a live client test. User installed 0.1.1-beta and reported shards missing, unsupported glyphs, persistent hidden HUD and unclear settings; 0.1.2-beta addresses these reports and awaits retesting.
+Target: World of Warcraft Forever 1.60.1–1.60.2, Interface 16001, 16002.
+Local validation: 355 integration/mock checks, 87 coordination checks and 92 readiness checks (534 total), Lua syntax and ZIP integrity. Not a live client test.
 
-## Live checklist for 0.1.2-beta (pending retest)
-1. Install in Forever; enable Lua errors (`/console scriptErrors 1`), reload. Open /rl, /rl demo, change language, drag then lock, hide, re-open. Verify rows, scale, text and no overlap. Test the minimap icon left/right click and drag; manually hide, recover, close settings without hiding HUD, and test solo/party/raid restrictions independently.
-2. Party with two installed warlocks and a third character. Give HS with warlock A; B sees estimated issue. Cancel trade or trade a different item: no issued update. Repeat each rank, recipient already has other ranks.
-3. Add recipient addon: confirm bag counts and consumption; display only missing even if a known player holding another HS has active cooldown. Remove recipient addon: unknown/estimated not falsely confirmed. Add non-addon warlock: only directly observed aura or recipient reports can show changes.
-4. Apply SS out of combat by installed and noninstalled warlocks to visible party members: verify name, duration/source where accessible; use, remove or expire. Verify last-known tilde under restrictions and refresh after combat.
-5. Check own Soul Shards in the normal and reagent bag (not bank), gain/spend a shard, verify /rl debug count source, HS/SS stocks; choose curses by official icons and names, duplicate utility curse warning; per-character selected curse survives /reload; English and Russian, both clients receive assignments.
-6. In combat/instance verify no forbidden-action popup; messages can pause and recover. Run /rl debug at start and end. Leave group, join a new one, relog and check stale information.
-7. Test with Nemesis and other UI addons enabled. Report exact build, settings, first Lua error and anonymized /rl debug (no credentials).
+## Live checklist (pending)
+1. Install/reload in Forever; enable Lua errors. Open /rl, /rl demo, switch EN/RU, hover every setting. Click /rl icons, screenshot gallery, inspect all native textures for correct artwork, centered square cropping, no empty/black icons. Test HUD row, combat tile, curse selector and minimap sizes at several scales.
+2. Fresh install and migration: solo/party/raid rules. Hide in raid, roster change must not wake it; join a different raid or convert party into raid, auto rule applies. /rl auto restores rules. Left/right-click minimap, position lock and drag. In combat compact icon tiles; after combat detailed HUD returns. Manual hide is respected during checks.
+3. Two installed warlocks and a third character: owner HS reports, estimates after successful trade, cancel, each rank, unknown without reports, cooldown with another stone present. Confirmed missing and unknown distinct. Check shards in standard/reagent bags, not bank; gain/spend and debug count source.
+4. Apply SS out of combat by installed and noninstalled warlocks, expiry/source, stale tilde under restrictions. Test plans without aura; actual aura separate. Check official curse icons for Elements, Recklessness, Weakness, Tongues and Exhaustion; assignment duplicates.
+5. Two updated warlocks: request "123" in chat, both see queue; simultaneous claim, release, complete, cancel, group join/leave; no action automated. Assign HS subgroup, planned SS target, overlapping claims and duplicate SS warnings. Old version still exchanges basic RL1, does not see new tasks.
+6. Ready Check and failed boss encounter: preparation view and timely collapse; test reserve settings, unknown stock, planned SS/summons, personal demon/Sacrifice/weapon stone states and local net stats. No automated readiness answer.
+7. Combat/instance restrictions: no blocked action popup; test recovery after restrictions, unreadable data remains unknown; test with Nemesis and other UI addons. Report version, screenshot and anonymized /rl debug.

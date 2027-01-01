@@ -1,39 +1,33 @@
 # Raid Lock — your Warlock Raid Assistant
 
-**Summary:** Raid Lock is a compact raid assistant for warlocks in WoW Forever, tracking Healthstones, Soulstones, Soul Shards and synchronized curse assignments.
+**Summary:** A compact WoW Forever warlock assistant with Healthstones, Soulstones, Shard reserves, Smart HUD, summon queue and synchronized raid assignments.
 
-Keep your raid supplied, coordinate with fellow warlocks, and spend less time checking the entire roster. Raid Lock is a lightweight, configurable HUD designed for warlocks in World of Warcraft: Forever, with a focus on actionable information rather than a full raid table.
+Raid Lock helps warlocks keep the raid supplied and coordinated without filling the screen with a roster table. Focus on the players who need attention, prepare for the next pull, then let the HUD shrink into compact native icons in combat.
 
-**Target:** WoW Forever 1.60.1–1.60.2 (Interface 16001, 16002). **Version:** 0.1.2-beta. No dependencies.
+**Target:** WoW Forever 1.60.1–1.60.2 (Interface 16001, 16002). **Version:** 0.2.0-beta. No dependencies.
 
-## Healthstone distribution
-- Show only players confirmed to need a Healthstone by default.
-- Keep unknown states separate instead of confusing them with missing stones.
-- Share successful Healthstone trade observations and direct inventory reports between addon users.
-- Optionally show known Healthstone holders and reported cooldowns.
+## Smart HUD and preparation
+- Independent solo, party and raid display rules; temporary manual show/hide and automatic recovery on a new group context.
+- Compact combat icons with hover details; expanded preparation during Ready Check and after a failed boss encounter.
+- Eight categorized settings pages with hover help, movable/scalable HUD and round minimap launcher.
+- Automatic English/Russian client language selection, manual override and preview mode.
 
-## Soulstone tracking
-- See active Soulstone recipients and remaining durations when available.
-- Optionally view warlock Soulstone cooldowns.
+## Stones, supplies and curses
+- Confirmed missing Healthstones by default; unknown states separate. Share successful trade estimates and direct inventory reports.
+- Active Soulstone recipients, remaining time and optional cooldowns.
+- Shared Soul Shard reserves (including equipped reagent bag), carried HS/SS and utility curse assignments with duplicate warnings.
+- Native in-client spell and item textures; select curses with official icons and localized names.
 
-## Warlock coordination
-- Share Soul Shard reserves (including the equipped reagent bag) and carried Healthstones and Soulstones.
-- Choose an assigned utility curse by its official game icon and localized name; see fellow warlocks' assignments.
-- Highlight duplicate utility curses to help avoid redundant coverage.
-
-## Compact and configurable
-- Categorized settings with hover tooltips, independently configurable solo, party and raid rules, adjustable scale and a movable/lockable HUD.
-- Round minimap launcher: left-click to show/hide the HUD, right-click for settings, drag to move.
-- Automatically follows the game client's language: English or Russian, with an English fallback and manual override.
-- Non-warlock party members with the addon can share their own available information without displaying the HUD by default.
+## Raid coordination
+- Shared summon queue: add, claim, release, complete or cancel. Optionally recognize unambiguous EN/RU requests such as 123 in readable group chat.
+- Assign Healthstone responsibilities to raid subgroups and choose planned Soulstone recipients separately from observed auras.
+- Readiness checks flag confirmed missing stones, uncertain data, expiring SS, duplicate assignments and pending summons.
+- Estimated Shard budget and per-warlock reserve; optional personal demon, Demonic Sacrifice, Firestone/Spellstone readiness and local session statistics.
 
 ## Getting started
-1. Extract the RaidLock folder into Interface/AddOns and enable Raid Lock.
-2. Enter /rl or /raidlock, or right-click the minimap icon, to open settings.
-3. Ask fellow warlocks to install Raid Lock for synchronized observations, stock levels and curse assignments.
-4. Use /rl demo to preview the interface with sample data, or /rl debug for diagnostics.
+Install into Forever's Interface/AddOns, then enable Raid Lock. Use /rl or right-click the minimap icon for settings. Left-click toggles HUD visibility; /rl auto returns to automatic rules. /rl tasks opens raid coordination; /rl ready opens a preparation summary. /rl icons opens the native texture gallery. /rl demo previews sample data; /rl debug provides diagnostics. Ask fellow warlocks to install the same version for new synchronized coordination features.
 
 ## Beta and data accuracy
-Raid Lock distinguishes direct reports, observed trades and unknown states. It cannot inspect another character's inventory without their addon report. A successful observed trade indicates estimated presence, not a direct inventory check. Forever's combat and chat restrictions may temporarily delay synchronization or limit aura visibility; cooldowns and Soulstone timing are best effort. No automatic casting or API restriction workarounds. The initial beta was installed by a player in Forever; the 0.1.2 hotfix has local mock tests and awaits live retesting.
+Direct inventory reports take priority. Successful trade observations are estimates, not direct remote inventory access; unavailable data stays unknown. Combat restrictions may delay messages and aura/cooldown updates. Coordination tasks are player declarations, not proof of a teleport, cast or aura. No automatic casting, protected actions, restricted combat-log access or API bypasses. Local mock tests passed; visual and multiplayer verification of this beta in Forever is pending.
 
-Open source (MIT): [GitHub repository](https://github.com/iMagicKey/RaidLock) | [Report an issue](https://github.com/iMagicKey/RaidLock/issues).
+Open source (MIT): [GitHub](https://github.com/iMagicKey/RaidLock) · [Report an issue](https://github.com/iMagicKey/RaidLock/issues).

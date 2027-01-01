@@ -44,6 +44,7 @@ function R.auraRestricted()
 end
 function R.chatLocked()
   if not R.db or not R.db.share then return true end
+  if C_ChatInfo and R.safe(C_ChatInfo.AreOutgoingAddonChatMessagesRestricted)==true then return true end
   if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown then return R.safe(C_ChatInfo.InChatMessagingLockdown)~=false end
   return R.inCombat()
 end
@@ -60,47 +61,110 @@ local function fullName(unit)
   return n,n
 end
 local function key(s) return type(s)=="string" and s:gsub("%s+$",""):lower() or nil end
-local function channel()
-  if LE_PARTY_CATEGORY_INSTANCE and R.safe(IsInGroup,LE_PARTY_CATEGORY_INSTANCE) then return "INSTANCE_CHAT" end
-  if R.safe(IsInRaid) then return "RAID" end
-  if R.safe(IsInGroup) then return "PARTY" end
-end
-R.channel=channel
--- The communication channel is not the display mode: instance groups can also be raids.
+-- Distinguish active group type from chat channel and be conservative when
+-- metadata is restricted/transient. Never depend on a readable member GUID
+-- just to display a HUD in a raid.
 function R.groupMode()
-  local raid=R.safe(IsInRaid)
-  local grouped=R.safe(IsInGroup)
+  local raid,grouped=R.safe(IsInRaid),R.safe(IsInGroup)
+  local category=LE_PARTY_CATEGORY_HOME or 1
   local instRaid,instGroup
   if LE_PARTY_CATEGORY_INSTANCE then
     instRaid=R.safe(IsInRaid,LE_PARTY_CATEGORY_INSTANCE)
     instGroup=R.safe(IsInGroup,LE_PARTY_CATEGORY_INSTANCE)
+    if instGroup==true or instRaid==true then
+      category=LE_PARTY_CATEGORY_INSTANCE
+      raid=instRaid
+      grouped=true
+    elseif instGroup==nil and R.lastCategory then category=R.lastCategory end
   end
+  local count=R.safe(GetNumGroupMembers,category) or R.safe(GetNumGroupMembers)
   local mode
-  if raid==true or instRaid==true then mode="raid"
-  elseif grouped==true or instGroup==true then
-    local count=R.safe(GetNumGroupMembers)
-    if instGroup==true and LE_PARTY_CATEGORY_INSTANCE then
-      count=R.safe(GetNumGroupMembers,LE_PARTY_CATEGORY_INSTANCE) or count
-    end
-    mode=type(count)=="number" and count>5 and "raid" or "party"
+  if raid==true or type(count)=="number" and count>5 and count<=40 then mode="raid"
+  elseif grouped==true or type(count)=="number" and count>1 and count<=5 then
+    -- A restricted raid flag and a small active raid are not proof of a party.
+    if raid==false or not R.lastMode or R.lastMode=="solo" then mode="party"
+    else mode=R.lastMode end
   elseif raid==false and grouped==false and instGroup~=true and instRaid~=true then mode="solo" end
-  if mode then R.lastMode=mode end
-  return mode or R.lastMode or "solo"
+  if mode then R.lastMode=mode;R.lastCategory=mode~="solo" and category or nil end
+  return mode or R.lastMode or "solo",R.lastCategory,mode~=nil
+end
+local function channel()
+  local mode,cat,known=R.groupMode()
+  if not known or mode=="solo" then return nil end
+  if LE_PARTY_CATEGORY_INSTANCE and cat==LE_PARTY_CATEGORY_INSTANCE then return "INSTANCE_CHAT" end
+  return mode=="raid" and "RAID" or "PARTY"
+end
+R.channel=channel
+-- Runtime context epoch changes on solo/party/raid transitions, on confirmed
+-- group identity changes and active category changes, never ordinary additions
+-- or removals of members. Coordination/session state changes only with a true
+-- group boundary (party->raid conversion preserves tasks).
+R.groupTokens={}
+local function resetGroup()
+  R.model=M.new();R.names=nil;R.aliases=nil;R.localAura={};R.queue={};R.trade=nil
+  R.helloSeen=nil;R.lastFingerprint=nil;R.lastSentState=nil;R.lastChannel=nil
+  if R.db then R.db.receipts={} end
+  if R.Coord then R.Coord.reset() end
+  if R.Ready then R.Ready.reset() end
+  R.rosterPending=true
+end
+function R.visibilityContext()
+  local mode,category,known=R.groupMode()
+  if not R.contextMode then
+    R.contextMode=mode;R.contextCategory=category;R.contextEpoch=1
+    R.contextToken=category and R.groupTokens[category] or nil
+    return mode,R.contextEpoch
+  end
+  if not known then return R.contextMode,R.contextEpoch end
+  local token=category and R.groupTokens[category] or nil
+  local boundary=(mode=="solo")~=(R.contextMode=="solo")
+    or mode~="solo" and R.contextCategory~=category
+    or mode~="solo" and R.contextToken and token and R.contextToken~=token
+    or R.contextForceReset==true
+  if boundary or mode~=R.contextMode then
+    R.contextEpoch=R.contextEpoch+1
+    if boundary then resetGroup() end
+  end
+  R.contextForceReset=false
+  R.contextMode,R.contextCategory,R.contextToken=mode,category,token
+  return mode,R.contextEpoch
+end
+function R.groupEvent(event,category,guid)
+  if R.clean(category) and type(category)=="number" and (category==1 or category==2)
+      and R.clean(guid) and type(guid)=="string" and #guid>0 and #guid<=80 then
+    local old=R.groupTokens[category]
+    if event=="GROUP_LEFT" then
+      if old==guid or not old then
+        R.groupTokens[category]=nil
+        if R.contextCategory==category and R.contextMode~="solo" then R.contextForceReset=true end
+      end
+    elseif event=="GROUP_JOINED" or event=="GROUP_FORMED" then
+      R.groupTokens[category]=guid
+      if old~=guid and R.contextCategory==category and (old or event=="GROUP_JOINED") then R.contextForceReset=true end
+    end
+  end
+  return R.visibilityContext()
 end
 function R.initDB()
   if type(RaidLockDB)~="table" then RaidLockDB={} end
   R.db=RaidLockDB
-  if R.db.schema~=2 then
+  if R.db.schema~=3 then
     -- Older builds had one group rule and a persistent hide flag without a minimap launcher.
     -- Preserve the old group choice, but recover a previously hidden HUD once on upgrade.
     if type(R.db.showParty)=="boolean" and type(R.db.showRaid)~="boolean" then R.db.showRaid=R.db.showParty end
-    R.db.hidden=false
-    R.db.schema=2
+    R.db.hidden=nil
+    R.db.schema=3
   end
   for k,v in pairs(R.defaults) do
     if type(R.db[k])~=type(v) then R.db[k]=v end
   end
+  R.db.hidden=nil -- manual override is runtime-only
+  if R.db.scale~=R.db.scale then R.db.scale=R.defaults.scale end
   R.db.scale=math.max(.65,math.min(1.6,R.db.scale))
+  if R.db.shardReserve~=R.db.shardReserve then R.db.shardReserve=R.defaults.shardReserve end
+  R.db.shardReserve=math.floor(math.max(0,math.min(40,R.db.shardReserve)))
+  if not ({any=true,none=true,imp=true,voidwalker=true,sayaad=true,felhunter=true,felguard=true})[R.db.expectPet] then R.db.expectPet=R.defaults.expectPet end
+  if not ({none=true,firestone=true,spellstone=true})[R.db.expectImbue] then R.db.expectImbue=R.defaults.expectImbue end
   if R.db.minimapAngle~=R.db.minimapAngle or math.abs(R.db.minimapAngle)>36000 then R.db.minimapAngle=R.defaults.minimapAngle end
   R.db.minimapAngle=R.db.minimapAngle%360
   if not R.curseByID[R.db.curse] then R.db.curse="none" end
@@ -109,6 +173,7 @@ function R.initDB()
   if type(R.db.cooldowns)~="table" then R.db.cooldowns={} end
 end
 function R.refreshRoster()
+  local mode=R.visibilityContext()
   -- Avoid destroying the roster during restricted contexts where GUIDs can disappear.
   if R.inCombat() then R.rosterPending=true; return false end
   local roster, names, aliases={}, {}, {}
@@ -116,10 +181,15 @@ function R.refreshRoster()
     local id=R.playerGUID(unit); local n,full=fullName(unit)
     local _,class=R.safe(UnitClass,unit)
     local online=R.safe(UnitIsConnected,unit)
-    if index and (not n or not class or not id) and type(GetRaidRosterInfo)=="function" then
-      local ok,rn,_,_,_,_,rc,_,ro=pcall(GetRaidRosterInfo,index)
-      if ok and R.clean(rn) and R.clean(rc) and R.clean(ro) and type(rn)=="string" and type(rc)=="string" then
-        n=n or rn;full=full or rn;class=class or rc;online=ro
+    local subgroup=mode~="raid" and 1 or nil
+    if index and type(GetRaidRosterInfo)=="function" then
+      local ok,rn,_,sg,_,_,rc,_,ro=pcall(GetRaidRosterInfo,index)
+      if ok then
+        if R.clean(sg) and type(sg)=="number" and sg>=1 and sg<=8 and sg==math.floor(sg) then subgroup=sg end
+        if R.clean(rn) and R.clean(rc) and type(rn)=="string" and type(rc)=="string" then
+          n=n or rn;full=full or rn;class=class or rc
+          if R.clean(ro) and type(ro)=="boolean" then online=ro end
+        end
       end
     end
     if not n or type(class)~="string" then return false end
@@ -127,7 +197,7 @@ function R.refreshRoster()
       -- Offline/unavailable GUID: a name-only placeholder is never used for comms.
       id="offline:"..key(full or n)
     end
-    roster[id]={id=id,name=n,full=full,class=class,unit=unit,connected=online~=false and M.guid(id)}
+    roster[id]={id=id,name=n,full=full,class=class,unit=unit,connected=online~=false and M.guid(id),subgroup=subgroup}
     if M.guid(id) then
       names[key(full or n)]=id
       local nk=key(n); if aliases[nk] and aliases[nk]~=id then aliases[nk]=false elseif aliases[nk]==nil then aliases[nk]=id end
@@ -135,14 +205,14 @@ function R.refreshRoster()
     return true
   end
   local good=true
-  if R.safe(IsInRaid) then
-    local count=R.safe(GetNumGroupMembers)
+  if mode=="raid" then
+    local count=R.safe(GetNumGroupMembers,R.contextCategory) or R.safe(GetNumGroupMembers)
     if type(count)~="number" or count<1 or count>40 then good=false
     else for i=1,count do if not add("raid"..i,i) then good=false end end end
   else
     good=add("player")
-    local count=R.safe(GetNumSubgroupMembers) or 0
-    if type(count)~="number" or count>4 then good=false
+    local count=mode=="solo" and 0 or R.safe(GetNumSubgroupMembers,R.contextCategory) or R.safe(GetNumSubgroupMembers)
+    if type(count)~="number" or count<0 or count>4 then good=false
     else for i=1,count do if not add("party"..i) then good=false end end end
   end
   if not good then R.rosterPending=true; return false end
@@ -154,6 +224,11 @@ function R.refreshRoster()
   -- Outgoing group data belongs to the current membership; never send stale queued observations to a new group.
   for id in pairs(R.localAura) do if not roster[id] then R.localAura[id]=nil end end
   M.setRoster(R.model,roster)
+  for k in pairs(R.queue) do
+    local target=k:match("^g:(.+)$") or k:match("^a:(.+)$") or k:match("^coord:q:(.-):[rcd]$")
+    if target and not roster[target] then R.queue[k]=nil end
+  end
+  if R.Coord then R.Coord.prune(R.now()) end
   R.lastChannel=channel()
   return true
 end
@@ -172,6 +247,7 @@ function R.queueMessage(k,msg)
   R.queue[k]={msg=msg,added=R.now()}
 end
 function R.flush()
+  R.visibilityContext()
   if not R.registered or not R.channel() or not C_ChatInfo or R.chatLocked() then return end
   local now=R.now(); local selected,entry
   -- Prioritize own state and greetings, then oldest target observations.
@@ -297,6 +373,7 @@ function R.sample(force)
   local now=R.now()
   local bag=R.readSupplies(R.isLock)
   R.lastSupplies=bag
+  if R.Ready and R.isLock then R.Ready.sample(bag) end
   R.learnItemSpells(bag)
   local s={t=now,hs=bag.hs,ss=R.isLock and bag.ss or -1,
     shards=R.isLock and bag.shards or -1,hcd=R.cooldown(R.HS,bag,"hs",now),
@@ -308,8 +385,9 @@ function R.sample(force)
     R.queueMessage("state",M.encodeState(s))
   end
 end
-function R.castSucceeded(unit,spell)
+function R.castSucceeded(unit,spell,castGUID)
   if not R.clean(unit) or unit~="player" or not R.clean(spell) or type(spell)~="number" then return end
+  if R.Ready and R.isLock then R.Ready.spell(spell,castGUID) end
   local kind=R.itemSpells[spell] or (R.SSAuraSet[spell] and "ss")
   if kind then
     R.db.cooldowns[kind]=R.now()+(kind=="hs" and 120 or 1800)
@@ -378,6 +456,7 @@ function R.resync()
   if not R.db then return end
   R.refreshRoster();R.sample(true);R.replayReceipts();R.scanAuras(true)
   R.queueMessage("hello",M.hello())
+  if R.Coord then R.Coord.resync(true) end
 end
 local function tradePartner()
   local id=R.playerGUID("npc")
@@ -424,6 +503,7 @@ function R.tradeResult(message)
     if R.isLock and tr.target and (tr.offered or tr.acceptedOffered) and (not tr.closed or now-(tr.closedAt or 0)<=5) then
       if M.trade(R.model,R.me,tr.target,now,now) then
         R.db.receipts[tr.target]=now; R.stats.trades=R.stats.trades+1
+        if R.Ready then R.Ready.trade() end
         R.queueMessage("g:"..tr.target,M.encodeTrade(tr.target,now))
       end
     end
@@ -437,8 +517,11 @@ function R.receive(prefix,msg,chan,sender)
   if not R.db.share or not R.clean(prefix) or not R.clean(msg) or not R.clean(chan) or not R.clean(sender)
       or prefix~=R.prefix or chan~=R.channel() then return end
   local id=R.senderID(sender); if not id or id==R.me then return end
-  local verb,p=M.decode(msg); if not verb then return end
-  local now=R.now();local ok=false
+  local verb,p=M.decode(msg); local now=R.now();local ok=false
+  if not verb then
+    if R.Coord and R.Coord.receive(id,msg,now) then R.stats.received=R.stats.received+1 end
+    return
+  end
   if verb=="S" then ok=M.state(R.model,id,p,now)
   elseif verb=="G" then ok=M.trade(R.model,id,p.target,p.t,now)
   elseif verb=="A" and R.model.members[id] then
@@ -447,6 +530,7 @@ function R.receive(prefix,msg,chan,sender)
     R.helloSeen=R.helloSeen or {}
     if now-(R.helloSeen[id] or 0)>5 then
       R.helloSeen[id]=now;R.sample(true);R.replayReceipts();R.scanAuras(true)
+      if R.Coord then R.Coord.resync(true) end
     end
     ok=true
   end
@@ -471,5 +555,7 @@ function R.debug()
       tostring(R.registered),v.lockReports,v.lockCount,R.stats.sent,R.stats.received,R.stats.trades,R.stats.blocked,R.stats.errors))
   local s=R.readSupplies(R.isLock)
   R.print(("inventory bags=0-%d HS=%d (%s) SS=%d (%s) shards=%d (%s) mode=%s hidden=%s"):format(
-    R.lastBagIndex(),s.hs,s.sources.hs,s.ss,s.sources.ss,s.shards,s.sources.shards,R.groupMode(),tostring(R.db.hidden)))
+    R.lastBagIndex(),s.hs,s.sources.hs,s.ss,s.sources.ss,s.shards,s.sources.shards,R.groupMode(),tostring(R.manualHUD==false)))
+  local mode,epoch=R.visibilityContext()
+  R.print(("visibility mode=%s epoch=%s autoSolo=%s autoParty=%s autoRaid=%s manual=%s visible=%s"):format(mode,tostring(epoch),tostring(R.db.showSolo),tostring(R.db.showParty),tostring(R.db.showRaid),tostring(R.manualHUD),tostring(R.hudAllowed and R.hudAllowed())))
 end

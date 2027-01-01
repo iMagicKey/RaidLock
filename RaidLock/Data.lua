@@ -1,5 +1,5 @@
 local _, R = ...
-R.version = "0.1.2-beta"
+R.version = "0.2.0-beta"
 R.protocol = "RL1"
 R.prefix = "RaidLock1"
 R.peerTTL, R.tradeTTL, R.auraFresh = 100, 900, 20
@@ -7,7 +7,47 @@ R.HS = {5512,19004,19005,5511,19006,19007,5509,19008,19009,5510,19010,19011,9421
 R.SS = {5232,16892,16893,16895,16896}
 R.SSAuras = {20707,20762,20763,20764,20765}
 R.shard = 6265
-R.icons = {hs="Interface\\Icons\\INV_Stone_04", ss="Interface\\Icons\\Spell_Shadow_SoulGem", shard=134075, curse="Interface\\Icons\\Spell_Shadow_CurseOfMannoroth", minimap="Interface\\Icons\\Spell_Shadow_SoulGem"}
+-- All artwork stays in the installed game. Resolve official item/spell textures
+-- by ID first, with verified native texture paths as fallbacks. No external images.
+R.iconDefs={
+  hs={item=9421,path="INV_Stone_04"}, ss={spell=20707,path="Spell_Shadow_SoulGem"},
+  shard={item=6265,path="INV_Misc_Gem_Amethyst_02"},
+  curse={spell=440892,fallback=615099,path="Spell_Shadow_CurseOfMannoroth"},
+  minimap={spell=20707,path="Spell_Shadow_SoulGem"},
+  summon={spell=1326140,alt=698,path="Spell_Shadow_Twilight"},
+  ready={path="INV_Misc_Note_01"}, pet={spell=688,path="Spell_Shadow_SummonImp"},
+  sacrifice={spell=18788,path="Spell_Shadow_PsychicScream"},
+  firestone={spell=6366,path="INV_Misc_Gem_Bloodstone_02"},
+  spellstone={spell=17728,path="INV_Misc_Gem_Sapphire_01"},
+  stats={path="INV_Misc_Book_09"},
+}
+R.icons={}
+for key,entry in pairs(R.iconDefs) do R.icons[key]="Interface\\Icons\\"..entry.path end
+local function validIcon(v)
+  return type(v)=="number" and v>0 and v<2147483648 and v==math.floor(v) and v~=134400
+    or type(v)=="string" and v:match("^Interface[/\\]Icons[/\\][%w_]+%.?[%w]*$")~=nil
+end
+R.validIcon=validIcon
+local iconCache={}
+function R.icon(key)
+  local def=R.iconDefs[key]
+  if not def then return "Interface\\Icons\\INV_Misc_QuestionMark" end
+  if key=="curse" and R.curseIcon then return R.curseIcon("elements") end
+  if iconCache[key] then return iconCache[key] end
+  local icon
+  if R.safe then
+    if def.item and C_Item then icon=R.safe(C_Item.GetItemIconByID,def.item) end
+    if not validIcon(icon) and def.spell and C_Spell then
+      icon=R.safe(C_Spell.GetSpellTexture,def.spell)
+      if not validIcon(icon) and def.alt then icon=R.safe(C_Spell.GetSpellTexture,def.alt) end
+    end
+    if validIcon(icon) then iconCache[key]=icon;return icon end
+    local file=R.safe(GetFileIDFromPath,"Interface/Icons/"..def.path..".blp")
+    if validIcon(file) then iconCache[key]=file;return file end
+  end
+  -- Path fallback remains valid even when game texture APIs temporarily lack data.
+  return def.fallback or R.icons[key]
+end
 local function set(list)
   local t = {}; for _,v in ipairs(list) do t[v] = true end; return t
 end
@@ -27,7 +67,10 @@ R.curses = {
 }
 R.curseByID = {}; for _,c in ipairs(R.curses) do R.curseByID[c.id] = c end
 R.defaults = {
-  language="auto", scale=1, locked=false, hidden=false, showParty=true, showSolo=true, showRaid=true, minimapAngle=225,
+  language="auto", scale=1, locked=false, showParty=true, showSolo=false, showRaid=true, minimapAngle=225,
+  compactCombat=true, showReadiness=true, readyExpand=true, afterWipe=true,
+  showBudget=true, shardReserve=3, showSummons=true, showHSAssignments=true, showSSPlans=true,
+  parseSummonChat=true, showPet=false, expectPet="any", expectSacrifice=false, expectImbue="none", showSessionStats=false,
   showMissing=true, showUnknown=true, unknownExpanded=false, showReady=false,
   showHSCD=false, showSS=true, showSSCD=false, showStock=true, stockExpanded=false,
   stockShards=true, stockHS=true, stockSS=true, showCurses=true, curseExpanded=true,
@@ -49,7 +92,7 @@ local en = {
   conflict="Duplicate utility curse", stale="Last known; update pending", noAddon="No fresh addon report",
   ownBags="Owner's bag report", issued="Recorded trade; possession not confirmed", source="Source",
   hs="HS", ss="SS", shards="Shards", peer="Warlocks online with sync", paused="Sync paused by game or settings",
-  cmd="Commands: /raidlock or /rl: settings; /rl toggle; /rl sync; /rl demo; /rl debug; /rl reset.",
+  cmd="Commands: /rl settings, toggle, tasks, ready, icons, sync, demo, debug, reset.",
   background="Running in background. /raidlock opens settings.", preview="PREVIEW", beta="Beta: please report issues.",
   noGroup="No group", demand="No stone in bags", active="Active", countHint="Confirmed owner reports + estimated issued stones",
   visible="Direct aura observation", observed="Group addon aura observation", auraUnknown="Aura data restricted/unavailable",
@@ -74,7 +117,7 @@ local ru = {
   conflict="Повтор проклятия", stale="Последние данные; ожидаем обновления", noAddon="Нет свежего отчёта аддона",
   ownBags="Отчёт владельца сумок", issued="Трейд зафиксирован; наличие не подтверждено", source="Источник",
   hs="HS", ss="SS", shards="Осколки", peer="Варлоки со свежей синхронизацией", paused="Синхронизация ограничена игрой или настройками",
-  cmd="Команды: /raidlock или /rl: настройки; /rl toggle; /rl sync; /rl demo; /rl debug; /rl reset.",
+  cmd="Команды: /rl settings, toggle, tasks, ready, icons, sync, demo, debug, reset.",
   background="Фоновая работа. /raidlock открывает настройки.", preview="ПРЕВЬЮ", beta="Бета: сообщайте об ошибках.",
   noGroup="Нет группы", demand="В сумках нет камня", active="Активен", countHint="Отчёты владельцев + предполагаемые выданные камни",
   visible="Прямое чтение ауры", observed="Наблюдение аддона в группе", auraUnknown="Ауры ограничены / недоступны",
@@ -104,17 +147,17 @@ local extraEN={
   tip_showCurses="Show planned utility curse assignments and highlight duplicates. Does not cast spells.",
   tip_curseExpanded="Include an individual row with each warlock's assigned curse.",
   tip_showNonWarlock="Allow the HUD on other classes; synchronization can work in the background without it.",
-  tip_showSolo="Allow the HUD when you are not grouped.",
-  tip_showParty="Allow the HUD in a party, including an instance party that is not a raid.",
-  tip_showRaid="Allow the HUD when you are in a raid.",
+  tip_showSolo="Automatically show the HUD when ungrouped. The minimap can still open it manually.",
+  tip_showParty="Automatically show the HUD upon entering a party. Manual visibility lasts until the group context changes.",
+  tip_showRaid="Automatically show the HUD when entering a raid. Manual visibility lasts until the group context changes.",
   tip_share="Send available inventory, stone observations and assignments only through group addon messages. Off stops sharing and remote updates.",
   tip_locked="Prevent dragging the HUD by its title. The minimap launcher can still be moved.",
   tip_language="Game language selects Russian for a Russian client, otherwise English. Click to switch manually or return to automatic.",
   tip_scale="Change the size of the compact HUD without changing the settings window.",
-  tip_reset="Return the HUD to its default position and clear manual hiding. Visibility rules still apply.",
+  tip_reset="Return the HUD to its default position. Visibility settings are not changed.",
   tip_demo="Show or hide a fictional sample raid for checking the interface. Does not send sample data to your group.",
   tip_sync="Refresh permitted local inventory and aura data, and request fresh reports from installed group members.",
-  tip_toggleHUD="Manually hide or show the HUD. Solo, party, raid and class filters still apply. The minimap icon remains available.",
+  tip_toggleHUD="Manually hide or show the HUD for this group context, even when automatic display is off. The minimap icon remains available.",
   tip_minimapReset="Return the round minimap icon to its default position.",
   tip_curseSelect="Select your planned raid curse. The actual spell icon and name come from the game client when available. No automatic casting.",
   tip_close="Close only this settings window. The HUD keeps its visibility state.",
@@ -142,17 +185,17 @@ local extraRU={
   tip_showCurses="Показывает распределение служебных проклятий и предупреждает о повторах. Не применяет заклинания.",
   tip_curseExpanded="Показывает отдельную строку с назначенным проклятием каждого варлока.",
   tip_showNonWarlock="Разрешает панель другим классам. Обмен данными может работать в фоне и без панели.",
-  tip_showSolo="Разрешает отображение панели, когда вы вне группы.",
-  tip_showParty="Разрешает отображение панели в группе, в том числе в подземелье, если это не рейд.",
-  tip_showRaid="Разрешает отображение панели в рейде.",
+  tip_showSolo="Автоматически показывает панель вне группы. Через миникарту её всегда можно вызвать вручную.",
+  tip_showParty="Автоматически показывает панель при вступлении в группу. Ручной выбор действует до смены контекста группы.",
+  tip_showRaid="Автоматически показывает панель при вступлении в рейд. Ручной выбор действует до смены контекста группы.",
   tip_share="Передаёт доступные данные о сумках, камнях и назначениях только через сообщения аддонов внутри группы. Выключение останавливает обмен.",
   tip_locked="Запрещает перемещение HUD за заголовок. Значок миникарты остаётся подвижным.",
   tip_language="Язык игры автоматически выбирает русский для русского клиента, иначе английский. Нажмите для ручного выбора или возврата к авто.",
   tip_scale="Изменяет размер компактной панели, не меняя окно настроек.",
-  tip_reset="Возвращает панель на исходную позицию и снимает ручное скрытие. Правила видимости продолжают действовать.",
+  tip_reset="Возвращает панель на исходную позицию. Правила видимости не меняются.",
   tip_demo="Включает или выключает вымышленные данные рейда для проверки интерфейса. Эти данные не передаются в группу.",
   tip_sync="Обновляет доступные данные сумок и аур, запрашивает свежие отчёты у игроков с аддоном.",
-  tip_toggleHUD="Вручную показывает или скрывает панель. Правила для одиночной игры, группы, рейда и класса действуют отдельно. Значок миникарты остаётся.",
+  tip_toggleHUD="Вручную показывает или скрывает панель в текущем контексте группы, даже если автопоказ отключён. Значок миникарты остаётся.",
   tip_minimapReset="Возвращает круглый значок миникарты на исходное место.",
   tip_curseSelect="Выбирает ваше назначенное проклятие. Название и иконка берутся из клиента игры, когда доступны. Без автоматического применения.",
   tip_close="Закрывает только окно настроек. Состояние видимости HUD не меняется.",
@@ -161,6 +204,152 @@ local extraRU={
 }
 for k,v in pairs(extraEN) do en[k]=v end
 for k,v in pairs(extraRU) do ru[k]=v end
+-- Coordination and preparation locales. All interactive controls have matching hover help.
+local featureLocales={
+  sectionReady={"Raid readiness","Готовность к рейду"},
+  sectionCoord={"Coordination","Координация"},
+  showReadiness={"Ready check reminders","Проверка готовности"},
+  readyExpand={"Expand at Ready Check","Разворачивать при проверке готовности"},
+  afterWipe={"Recheck after wipe","Проверять после вайпа"},
+  showBudget={"Soul Shard budget","Расчёт осколков"},
+  showPet={"Personal utility reminders","Личные напоминания"},
+  expectSacrifice={"Require Demonic Sacrifice","Требовать Жертвоприношение"},
+  showSessionStats={"Session statistics","Статистика сессии"},
+  compactCombat={"Compact in combat","Компактно в бою"},
+  showSummons={"Summon queue","Очередь саммонов"},
+  showHSAssignments={"HS subgroup assignments","Распределение групп HS"},
+  showSSPlans={"Planned Soulstones","Назначения SS"},
+  parseSummonChat={"Detect summon requests in chat","Распознавать запросы саммона в чате"},
+  shardReserve={"Personal shard reserve","Личный резерв осколков"},
+  expectPet={"Expected demon","Ожидаемый демон"},
+  expectImbue={"Expected weapon imbue","Ожидаемые чары оружия"},
+  tip_showReadiness={"Show actionable shortages, unknown data, and assignment warnings during preparation. Does not answer the game's Ready Check.","Показывает нехватки, неизвестные данные и предупреждения при подготовке. Не отвечает за вас на проверку готовности."},
+  tip_readyExpand={"Temporarily use the expanded preparation HUD during a Ready Check, unless manually hidden or disabled in this group context.","Временно разворачивает подготовку при проверке готовности, если панель не скрыта вручную и разрешена в текущем контексте."},
+  tip_afterWipe={"After a failed boss encounter, recheck accessible inventory and protection data and show the preparation summary.","После неудачной попытки босса обновляет доступные запасы и защиты и показывает сводку подготовки."},
+  tip_showBudget={"Estimate minimum additional shards for confirmed shortages and queued work plus personal reserves. Unknown reports are separate.","Оценивает минимум осколков для подтверждённых нехваток и задач с учётом личного резерва. Неизвестные данные отдельно."},
+  tip_showPet={"Check your own accessible demon, sacrifice and weapon imbue data. Missing, available and unreadable are distinct.","Проверяет доступные данные своего демона, жертвоприношения и чар. Отличает отсутствие от неизвестного статуса."},
+  tip_expectSacrifice={"Remind you if the configured Demonic Sacrifice buff is verifiably absent. Enable only for a suitable build.","Напоминает, если подтверждено отсутствие эффекта Жертвоприношения. Включайте только для подходящей специализации."},
+  tip_showSessionStats={"Show local-session net observed shard changes, completed HS trades, successful SS cast reports and manually declared summon completions.","Показывает за сессию наблюдаемые изменения запаса осколков, завершённые трейды HS, успешные применения SS и вручную отмеченные саммоны."},
+  tip_compactCombat={"Collapse the HUD to icons and essential counts during combat. Previously observed data may be stale.","Сворачивает HUD до иконок и важных счётчиков в бою. Последние известные данные могут устареть."},
+  tip_showSummons={"Show the synchronized summon-request queue. Requests and completion are declarations, not proof of travel.","Показывает общую очередь запросов саммона. Запрос и завершение отмечаются вручную, это не подтверждение перемещения."},
+  tip_showHSAssignments={"Show self-selected subgroup responsibilities and overlaps; this never trades or creates items automatically.","Показывает самостоятельно выбранные группы ответственности и пересечения. Не создаёт и не передаёт предметы автоматически."},
+  tip_showSSPlans={"Show self-selected target plans separately from observed active Soulstones.","Показывает выбранные планы SS отдельно от фактически наблюдаемых активных камней."},
+  tip_parseSummonChat={"Add unambiguous English or Russian summon requests from current roster members while readable. No automatic chat messages or casting.","Добавляет однозначные запросы саммона на русском или английском от участников группы, если чат доступен. Без автосообщений и автокаста."},
+  tip_shardReserve={"Shards to keep available for personal utility in addition to estimated planned group work.","Сколько осколков оставить для личной пользы сверх предполагаемой групповой работы."},
+  tip_expectPet={"Choose the demon required for your build, any demon, or no requirement. An inaccessible pet identity is not treated as missing.","Выберите требуемого демона для своей специализации, любого демона или отсутствие требования. Недоступные данные не считаются отсутствием."},
+  tip_expectImbue={"Check the installed weapon enchant API for Firestone or Spellstone; choose no requirement if your build does not use either.","Проверяет через API чары Firestone или Spellstone. Если они не нужны вашей специализации, оставьте без требования."},
+  pet_any={"Any demon","Любой демон"},
+  pet_none={"No requirement","Без требования"},
+  pet_imp={"Imp","Бес"},
+  pet_voidwalker={"Voidwalker","Демон Бездны"},
+  pet_sayaad={"Sayaad","Сайаад"},
+  pet_felhunter={"Felhunter","Охотник Скверны"},
+  pet_felguard={"Felguard","Страж Скверны"},
+  imbue_none={"No requirement","Без требования"},
+  imbue_firestone={"Firestone","Камень огня"},
+  imbue_spellstone={"Spellstone","Камень чар"},
+  tasks={"Raid tasks","Задачи рейда"},
+  tip_tasks={"Open summon queue, assignments, readiness and session statistics.","Открывает очередь саммонов, назначения, готовность и статистику."},
+  taskTarget={"Target","Персонаж"},
+  tip_taskTarget={"Choose a current roster member without changing your in-game target.","Выберите участника группы без смены игровой цели."},
+  taskRequest={"Request","Запросить"},
+  taskClaim={"Claim","Взять"},
+  taskRelease={"Release","Освободить"},
+  taskDone={"Done","Готово"},
+  tip_taskRequest={"Add a request for the selected player. Does not send a public message or cast a spell.","Добавляет запрос для выбранного игрока. Не отправляет сообщения в чат и не применяет заклинание."},
+  tip_taskClaim={"Declare that you will handle this queued summon.","Отмечает, что вы займётесь этим саммоном."},
+  tip_taskRelease={"Release your claimed summon for another warlock.","Освобождает взятый вами саммон для другого варлока."},
+  tip_taskDone={"Manually mark your handled summon request completed. This is not a verified cast or arrival.","Вручную отмечает обработанный вами запрос завершённым. Это не подтверждённый каст или прибытие."},
+  taskHSGroup={"My HS group","Моя группа HS"},
+  tip_taskHSGroup={"Choose which raid subgroup you intend to supply, or leave unrestricted. Other warlocks can see your choice.","Выберите рейдовую подгруппу, которую будете снабжать, либо без ограничения. Другие варлоки увидят назначение."},
+  taskSSPlan={"Plan SS","Назначить SS"},
+  tip_taskSSPlan={"Choose the selected player as your planned Soulstone target; this does not cast the spell.","Выберите персонажа как цель планируемого SS, без применения заклинания."},
+  taskClearSS={"Clear SS plan","Снять назначение SS"},
+  tip_taskClearSS={"Remove your planned target; existing in-game auras are unaffected.","Удаляет план. Активные игровые эффекты не меняются."},
+  taskNoTarget={"No roster target","Нет персонажа"},
+  taskPreview={"Preview only; tasks are not sent","Превью: задачи не отправляются"},
+  taskUnassigned={"Unassigned","Не назначено"},
+  taskAllGroups={"All / unrestricted","Все / без ограничения"},
+  taskGroup={"Group","Группа"},
+  taskOpen={"Open","Свободен"},
+  taskMine={"Mine","Мой"},
+  taskPending={"Planned","Запланировано"},
+  taskObserved={"Observed","Наблюдался"},
+  taskConflict={"Overlap","Пересечение"},
+  taskUnavailable={"Unavailable","Недоступно"},
+  taskNoQueue={"No pending requests","Нет запросов"},
+  summonQueue={"Summons","Саммоны"},
+  hsAssignments={"HS assignments","Назначения HS"},
+  ssPlans={"SS plans","Планы SS"},
+  readyCheck={"Ready check","Готовность"},
+  afterWipeStatus={"After wipe","После вайпа"},
+  readyCheckStatus={"Ready Check","Проверка готовности"},
+  manualReadyStatus={"Manual readiness check","Ручная проверка"},
+  shardBudget={"Shard budget","Резерв осколков"},
+  sessionStats={"Session statistics","Статистика сессии"},
+  statsGained={"Shards gained (net)","Осколков получено (нетто)"},
+  statsSpent={"Shards spent (net)","Осколков потрачено (нетто)"},
+  statsHS={"HS trades","Трейды HS"},
+  statsSummons={"Summons marked done","Саммоны отмечены"},
+  statsSS={"SS casts","Касты SS"},
+  readyClear={"No confirmed issues","Нет подтверждённых проблем"},
+  readyIssues={"Preparation issues","Задачи подготовки"},
+  tip_compactHUD={"Compact counts only. Hover for details; open raid tasks to manage assignments.","Только компактные счётчики. Подробности при наведении, назначения в окне задач."},
+  hudManualVisible={"HUD manually visible","Панель показана вручную"},
+  hudManualHidden={"HUD manually hidden","Панель скрыта вручную"},
+  iconAudit={"Icon check","Проверка иконок"},
+  tip_iconAudit={"Inspect square native game textures and their file IDs or paths. Share a screenshot if any icon is missing or distorted.","Проверяет квадратные игровые текстуры и их ID или пути. Пришлите скриншот, если иконка отсутствует или искажена."},
+  iconFile={"Texture","Текстура"},
+  tip_taskTabs={"Switch between coordination and readiness without changing the game target.","Переключает координацию и готовность без смены игровой цели."},
+  taskCoordIntro={"Choose responsibilities; no automatic actions.","Выберите обязанности. Автоматических действий нет."},
+  taskReadyIntro={"Available observed data, not a guarantee of readiness.","Доступные наблюдения, а не гарантия готовности."},
+  taskSelectTarget={"Select roster member","Выбрать игрока"},
+  noIssues={"No known issues","Нет известных проблем"},
+  taskSyncRequired={"Group sync is disabled or unavailable","Обмен группы отключён или недоступен"},
+}
+for key,t in pairs(featureLocales) do en[key],ru[key]=t[1],t[2] end
+local taskMore={
+  taskScanReady={"Check now","Проверить сейчас"},tip_taskScanReady={"Open a manual 30-second readiness summary. Does not answer or initiate the game's Ready Check.","Открывает ручную 30-секундную сводку готовности. Не отвечает за вас и не запускает игровую проверку готовности."},
+  taskCancel={"Cancel","Отменить"},tip_taskCancel={"Cancel your own request or claimed task without counting it as handled.","Отменяет собственный запрос или взятую задачу без записи о выполнении."},
+  minimapIcon={"Minimap launcher","Значок миникарты"},
+  autoHUD={"Auto visibility","Автоматическая видимость"},
+  useAutoVisibility={"Return to automatic","Вернуть автопоказ"},
+  tip_useAutoVisibility={"Clear manual visibility for the current group and apply the configured rules.","Сбрасывает ручную видимость для текущей группы и применяет заданные правила."},
+  budgetHS={"Shard cost: HS","Осколки: HS"},
+  budgetSummons={"Shard cost: summons","Осколки: саммоны"},
+  budgetSS={"Shard cost: planned SS","Осколки: планы SS"},
+  budgetGroupReserve={"Group reserve","Общий резерв"},
+}
+for key,t in pairs(taskMore) do en[key],ru[key]=t[1],t[2] end
+local readinessLocales={
+  readyMissingHS={"Confirmed missing HS","Подтверждённо без HS"},
+  readyUnknownHS={"HS status unknown","Статус HS неизвестен"},
+  readyEstimatedHS={"HS issued (unconfirmed)","HS выдан (не подтверждено)"},
+  readyNoSS={"No active SS","Нет активного SS"},
+  readyUnknownSS={"SS coverage unknown","Статус покрытия SS неизвестен"},
+  readyExpiringSS={"SS expiring soon","SS скоро истечёт"},
+  readyPlannedSS={"Planned SS absent","Назначенный SS отсутствует"},
+  readyPlanUnknownSS={"Planned SS not verified","Назначенный SS не проверен"},
+  readyDuplicatePlans={"Competing SS plans","Повтор назначения SS"},
+  readyMissingCurse={"Curse not assigned","Проклятие не назначено"},
+  readyCurseUnknown={"Curse report unknown","Назначение проклятия неизвестно"},
+  readyDuplicateCurse={"Duplicate curse","Повтор проклятия"},
+  readyDuplicateHSGroup={"Conflicting HS groups","Пересечение групп HS"},
+  readySummons={"Pending summons","Незавершённые саммоны"},
+  readyBudgetShort={"Shard shortfall","Нехватка осколков"},
+  readyBudgetUnknown={"Shard plan incomplete","Расчёт осколков неполный"},
+  readyOwnReserve={"Personal reserve short","Не хватает личного резерва"},
+  readyPet={"Demon","Демон"},
+  readySacrifice={"Demonic Sacrifice","Жертвоприношение демона"},
+  readyFirestone={"Firestone","Камень огня"},
+  readySpellstone={"Spellstone","Камень чар"},
+  readyStatusReady={"Ready","Готово"},
+  readyStatusMissing={"Missing","Отсутствует"},
+  readyStatusUnknown={"Unknown","Неизвестно"},
+  readyPetDead={"Pet dead","Демон мёртв"},
+  readyPetMismatch={"Wrong demon","Другой демон"},
+}
+for key,t in pairs(readinessLocales) do en[key],ru[key]=t[1],t[2] end
 R.locales = {en=en, ru=ru}
 function R.lang()
   local v = R.db and R.db.language
@@ -186,7 +375,7 @@ function R.curseIcon(id)
   if c.spell and R.safe and C_Spell then
     for _,spell in ipairs(c.ranks or {c.spell}) do
       local icon=R.safe(C_Spell.GetSpellTexture,spell)
-      if (type(icon)=="number" and icon>0) or (type(icon)=="string" and icon~="") then return icon end
+      if R.validIcon(icon) then return icon end
     end
   end
   return c.icon
