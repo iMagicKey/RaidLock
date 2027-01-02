@@ -4,19 +4,19 @@
 
 Raid Lock helps warlocks keep a raid supplied and coordinated without a full roster table. Independent expandable sections show exactly the information you need; minimize the entire HUD to one strip whenever you like.
 
-**Target:** WoW Forever 1.60.1–1.60.2 (Interface 16001, 16002). **Version:** 0.3.1-beta. No dependencies.
+**Target:** WoW Forever 1.60.1–1.60.2 (Interface 16001, 16002). **Version:** 0.3.2-beta. No dependencies.
 
 ## Compact HUD
-- Confirmed missing Healthstones / total group members, unknowns separate in the tooltip.
+- Confirmed missing Healthstones / total group members, unknown count separate in the tooltip.
 - Soulstone recipients and descending timers; individual warlock Soulstone cooldowns.
 - Individual Soul Shard counts including equipped reagent bags; declared utility curses with native icons.
 - Inline summon queue with active request count, players and claiming warlocks.
-- Click any section to expand/collapse, +/- to fold the window, pin for movement, resize from the lower-right corner. Same HUD layout in combat; unavailable data is a dash.
-- Auto-show rules for solo, party and raid; nine categorized settings pages with hover help; automatic English/Russian client language and native minimap launcher.
+- Click any section to expand/collapse, +/- to fold the window, ... menu for settings and locking movement, resize from the lower-right corner with persistent exact width and height. Same HUD layout in combat; unavailable data is a dash.
+- Auto-show rules for solo, party and raid; seven categorized settings pages (General contains all HUD section switches) with hover help; automatic English/Russian client language and native minimap launcher.
 
 ## Coordination and preparation
 - Configurable party/raid request phrases (e.g. 123, 123 sum please), exact matches or optional prefix wildcard. Synchronized request, claim, invitation, release and completion; conservative local range evidence after an invite. No automated casting or travel.
-- Separate queue management, planned Soulstone target/observed recipient and caster cooldown, optional portal provider and utility duties.
+- Click any queued player for relevant request actions. Planned Soulstone target/observed recipient and caster cooldown.
 - Readiness summary, required-curse checklist, Shard budget and synchronized reserves, optional demon, Demonic Sacrifice, Firestone/Spellstone preparation and local session statistics.
 - Group-scoped work, bounded expiry and conservative same-roster UI reload recovery.
 

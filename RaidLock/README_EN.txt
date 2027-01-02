@@ -1,19 +1,20 @@
-RAID LOCK — beta 0.3.1-beta
+RAID LOCK — beta 0.3.2-beta
 Target: World of Warcraft: Forever 1.60.1–1.60.2 (16001, 16002).
 Unzip into Interface/AddOns so RaidLock/RaidLock.toc exists. Enable addon.
 Use /rl for settings. Left-click minimap icon: open if hidden by automatic
 rules, otherwise fold/unfold; right-click: settings; drag to move icon.
 Fresh install: HUD visible in party/raid, hidden solo. Prior rules retained.
-Use /rl auto to restore automatic visibility. Nine settings categories.
+Use /rl auto to restore automatic visibility. Seven settings categories; all HUD sections in General.
 HUD: click any of the six headings to expand or collapse its own details.
-No Healthstone: confirmed missing / entire roster; unknown in tooltip.
+No Healthstone: confirmed missing / entire roster; only the unknown count in tooltip.
 Soulstone: remaining duration descending; unavailable data is a dash.
 Soulstone cooldown: each warlock's reported ready/unknown/time remaining.
 Soul Shards: individual reported count. Curses: declared assignments.
 Summon queue: active request count; expand for players and claiming warlock.
-Use -/+ to fold/unfold the HUD, pin to lock/unlock movement, lower-right
-corner to resize. Combat keeps the same layout. Dialogs do not overlap.
-/rl tasks opens queue management, SS plans, utility and readiness.
+Use -/+ to fold/unfold the HUD, ... for settings and lock/unlock movement.
+Resize from the lower-right corner; exact height and width persist. Reset
+restores compact auto-fit. Combat keeps the same layout. Click a summon row
+for request actions. /rl tasks opens optional queue, SS plans and readiness.
 Requests: 123, 123 sum please and configurable exact RU/EN phrases in
 party/raid chat. Use semicolons/new lines; trailing space + * is a prefix.
 Warlocks may claim, declare an invite, release, finish or cancel requests.

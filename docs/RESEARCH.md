@@ -12,7 +12,7 @@ Reviewed public descriptions, API documentation, and public development notes. T
 - [Trade item link](https://warcraft.wiki.gg/wiki/API:GetTradePlayerItemLink), [UI_INFO_MESSAGE](https://warcraft.wiki.gg/wiki/UI_INFO_MESSAGE): use a local trade snapshot and localized successful completion, not merely closed/accepted.
 - [C_Item.GetItemCooldown](https://warcraft.wiki.gg/wiki/API:C_Item.GetItemCooldown), [C_Item.GetItemSpell](https://warcraft.wiki.gg/wiki/API:C_Item.GetItemSpell): owner-only best-effort cooldown reporting.
 - [Forever warlock guide](https://www.warcrafttavern.com/forever/guides/warlock/): Elements includes former Shadow coverage; Curse of Shadow removed; Agony/Doom are Banes. Utility duplicate warnings only.
-- [Nemesis](https://github.com/iMagicKey/nemesis): same owner's Forever 1.60.1 / Interface 16001 version and release conventions; separate codebase.
+- [Nemesis](https://github.com/iMagicKey/nemesis): same owner's Forever 1.60.1 / Interface 16001 version and release conventions; reviewed its native `MenuUtil.CreateContextMenu` header menu and precise width/height persistence for the 0.3.2 HUD fixes. Separate codebase.
 
 ## Protocol
 Prefix `RaidLock1`, protocol `RL1`; RAID/PARTY/INSTANCE_CHAT only, validated server sender mapped to current roster GUID. H: greeting. S: owner snapshot, G: successful local warlock transfer estimate, A: observed aura. Timestamps are server seconds, bounded and validated. Receive and send only readable data; no trade replay from a departed sender. Receipts expire at 15 min; reports expire at 100 s. Independent settings are per character. No external networking, logs, combat log or automated gameplay.

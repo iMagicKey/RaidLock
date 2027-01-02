@@ -259,7 +259,7 @@ function Q.budget(model,v,now,coord,restricted)
       if w then w.ss=w.ss+1;if w.cd>now then b.ssBlocked=b.ssBlocked+1 elseif w.cd<0 then b.ssCDUnknown=b.ssCDUnknown+1 end
       else b.unallocated=b.unallocated+1 end
     end
-    for _,portal in ipairs(coord.portals or {}) do
+    for _,portal in ipairs(d.showPortal and coord.portals or {}) do
       local w=b.perLock[portal.id]
       if w and portal.assigned then
         if portal.cost and portal.cost>0 then w.portal=portal.cost;b.portal=b.portal+portal.cost

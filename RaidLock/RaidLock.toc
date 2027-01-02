@@ -3,7 +3,7 @@
 ## Notes: Warlock raid coordination, readiness, summons, stones and supplies.
 ## Notes-ruRU: Координация чернокнижников: готовность, саммоны, камни и запасы.
 ## Author: iMagicKey
-## Version: 0.3.1-beta
+## Version: 0.3.2-beta
 ## SavedVariablesPerCharacter: RaidLockDB
 ## IconTexture: Interface\Icons\Spell_Shadow_SoulGem
 Data.lua

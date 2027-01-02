@@ -1,5 +1,5 @@
 local _, R = ...
-R.version = "0.3.1-beta"
+R.version = "0.3.2-beta"
 R.protocol = "RL1"
 R.prefix = "RaidLock1"
 R.peerTTL, R.tradeTTL, R.auraFresh = 100, 900, 20
@@ -71,21 +71,21 @@ R.curses = {
 }
 R.curseByID = {}; for _,c in ipairs(R.curses) do R.curseByID[c.id] = c end
 R.defaults = {
-  language="auto", scale=1, locked=false, hudWidth=270, hudRows=12, hudCollapsed=false, missingExpanded=false, ssExpanded=false, ssCDExpanded=false, summonExpanded=false, summonKeywords="123; summ; sum; summon; port; summon me; summon please; summon pls; summ pls; sum pls; sum please; 123 pls; 123 *; port pls; port please; сум; суммон; саммон; сумон; самон; призыв; призови; суммон плиз; саммон плиз; суммон пожалуйста; суммон меня; саммон меня; порт; порт плиз; сумон плиз; сум плиз", showParty=true, showSolo=false, showRaid=true, minimapAngle=225,
+  language="auto", scale=1, locked=false, hudWidth=270, hudRows=12, hudHeight=0, hudCollapsed=false, missingExpanded=false, ssExpanded=false, ssCDExpanded=false, summonExpanded=false, summonKeywords="123; summ; sum; summon; port; summon me; summon please; summon pls; summ pls; sum pls; sum please; 123 pls; 123 *; port pls; port please; сум; суммон; саммон; сумон; самон; призыв; призови; суммон плиз; саммон плиз; суммон пожалуйста; суммон меня; саммон меня; порт; порт плиз; сумон плиз; сум плиз", showParty=true, showSolo=false, showRaid=true, minimapAngle=225,
   compactCombat=false, showReadiness=true, readyExpand=false, afterWipe=true,
   showBudget=true, shardReserve=3, showSummons=true, showHSAssignments=false, showSSPlans=true,
   parseSummonChat=true, parseHSChat=false, prioritizeRoles=true, showMyTasks=false, myOnlyHS=false,
-  showPortal=true, showUtility=false, noCurseDuty=false,
+  showPortal=false, showUtility=false, noCurseDuty=false,
   requireElements=true, requireRecklessness=false, requireWeakness=false, requireTongues=false, requireExhaustion=false,
   showPet=false, expectPet="any", expectSacrifice=false, expectImbue="none", showSessionStats=false,
-  showMissing=true, showUnknown=true, unknownExpanded=false, showReady=false,
+  showMissing=true, showReady=false,
   showHSCD=false, showSS=true, showSSCD=true, showStock=true, stockExpanded=false,
   stockShards=true, stockHS=false, stockSS=false, showCurses=true, curseExpanded=false,
   showNonWarlock=false, share=true, curse="none", point="TOPLEFT", x=30, y=-180,
 }
 local en = {
   title="Raid Lock", settings="Settings", close="Close", locked="Lock HUD position", hide="Hide HUD",
-  showMissing="Players without HS", showUnknown="Unknown HS status", unknownExpanded="Expand unknown players",
+  showMissing="Players without HS",
   showReady="Players carrying HS", showHSCD="Healthstone cooldowns", showSS="Active Soulstones",
   showSSCD="Warlock Soulstone cooldowns", showStock="Warlock supplies", stockExpanded="Show individual supplies",
   stockShards="Soul Shards", stockHS="Healthstones in bags", stockSS="Soulstones in bags",
@@ -110,7 +110,7 @@ local en = {
 }
 local ru = {
   title="Raid Lock", settings="Настройки", close="Закрыть", locked="Закрепить панель", hide="Скрыть панель",
-  showMissing="Игроки без HS", showUnknown="Неизвестный статус HS", unknownExpanded="Развернуть неизвестных игроков",
+  showMissing="Игроки без HS",
   showReady="Игроки с HS", showHSCD="Кулдауны камней здоровья", showSS="Активные камни души",
   showSSCD="Кулдауны SS у варлоков", showStock="Запасы варлоков", stockExpanded="Показывать запасы по игрокам",
   stockShards="Осколки души", stockHS="Камни здоровья в сумках", stockSS="Камни души в сумках",
@@ -140,8 +140,6 @@ local extraEN={
   hudNonWarlock="HUD disabled for this class", minimapHint="Left-click: show/hide HUD. Right-click: settings. Drag: move the icon.",
   minimapReset="Reset minimap icon", hintTitle="Choose a category. Hover over a setting for details.",
   tip_showMissing="Display only players confirmed to have no Healthstone by their own recent inventory report.",
-  tip_showUnknown="Show a count of players whose inventories are not confirmed. Unknown is not the same as missing.",
-  tip_unknownExpanded="Expand the unknown count into individual player names.",
   tip_showReady="List players with confirmed or estimated Healthstones. Off by default to keep the HUD compact.",
   tip_showHSCD="Show reported Healthstone cooldowns as separate timers, if known. Does not change the missing-stone list.",
   tip_showSS="Show recipients of visible active Soulstones and their remaining time. Unavailable observations use a dash.",
@@ -169,7 +167,7 @@ local extraEN={
   tip_curseSelect="Select your planned raid curse. The actual spell icon and name come from the game client when available. No automatic casting.",
   tip_close="Close only this settings window. The HUD keeps its visibility state.",
   tip_settings="Open Raid Lock settings.",
-  tip_hudHeader="Drag to move the HUD when unlocked. Right-click to open settings.",
+  tip_hudHeader="Drag to move the HUD when unlocked. Right-click for panel actions.",
 }
 local extraRU={
   sectionHS="Камни здоровья (HS)", sectionSS="Камни души (SS)", sectionStock="Запасы варлоков", sectionCurses="Проклятия",
@@ -178,8 +176,6 @@ local extraRU={
   hudNonWarlock="Панель отключена для этого класса", minimapHint="ЛКМ: показать/скрыть панель. ПКМ: настройки. Перетаскивание: переместить значок.",
   minimapReset="Сброс позиции значка", hintTitle="Выберите раздел. Наведите курсор на настройку для подсказки.",
   tip_showMissing="Показывает игроков, у которых по свежему отчёту их аддона нет камня здоровья в сумках.",
-  tip_showUnknown="Показывает количество игроков, чьи сумки не подтверждены. Нет данных не означает, что камня нет.",
-  tip_unknownExpanded="Разворачивает счётчик неизвестных состояний в список имён игроков.",
   tip_showReady="Показывает игроков с подтверждённым или предположительно выданным камнем. Выключено по умолчанию для компактности.",
   tip_showHSCD="Показывает известные таймеры КД камней здоровья отдельными строками. Не меняет список игроков без камней.",
   tip_showSS="Показывает игроков с видимым активным камнем души и оставшееся время. Недоступные сведения обозначаются прочерком.",
@@ -207,7 +203,7 @@ local extraRU={
   tip_curseSelect="Выбирает ваше назначенное проклятие. Название и иконка берутся из клиента игры, когда доступны. Без автоматического применения.",
   tip_close="Закрывает только окно настроек. Состояние видимости HUD не меняется.",
   tip_settings="Открывает настройки Raid Lock.",
-  tip_hudHeader="Перетаскивайте за заголовок, если панель не закреплена. ПКМ открывает настройки.",
+  tip_hudHeader="Перетаскивайте за заголовок, если панель не закреплена. ПКМ открывает меню панели.",
 }
 for k,v in pairs(extraEN) do en[k]=v end
 for k,v in pairs(extraRU) do ru[k]=v end
@@ -420,20 +416,20 @@ local accordionLocales={
   hudUnavailable={"No verified information","Нет подтверждённых данных"},hudSectionToggle={"Click to expand or collapse this section.","Нажмите, чтобы развернуть или свернуть раздел."},
   hudMissingTip={"Confirmed missing Healthstones / total group members. Unknown and trade estimates are not counted as missing.","Подтверждённое отсутствие камня здоровья / весь состав группы. Неизвестные данные и выданные камни не считаются отсутствующими."},
   hudCollapse={"Collapse HUD","Свернуть панель"},hudExpand={"Expand HUD","Развернуть панель"},hudPin={"Pin position","Закрепить положение"},hudUnpin={"Unpin position","Открепить положение"},
-  hudResize={"Drag to resize the HUD width and maximum visible rows.","Потяните, чтобы изменить ширину и максимальную высоту панели."},
-  sectionVisibility={"Automatic visibility","Автопоказ панели"},
+  hudResize={"Drag to set the HUD width and height. The size stays fixed until reset.","Потяните, чтобы задать ширину и высоту панели. Размер сохраняется до сброса."},
+  hudMenu={"Panel actions","Действия панели"},hudMenuEmpty={"No available actions","Нет доступных действий"},
+  sectionMain={"General","Основное"},sectionVisibility={"Automatic visibility","Автопоказ панели"},
   sectionDisplay={"Appearance","Внешний вид"},sectionStock={"Soul Shards","Осколки души"},
-  showMissing={"Show no Healthstone","Показывать раздел без камня здоровья"},showUnknown={"Unknown names in tooltip","Имена неизвестных в подсказке"},
+  showMissing={"Show no Healthstone","Показывать раздел без камня здоровья"},
   showSS={"Show Soulstone","Показывать раздел камня души"},showSSCD={"Show Soulstone cooldown","Показывать кулдаун камня души"},showStock={"Show Soul Shards","Показывать осколки души"},
   tip_showSS={"Show confirmed recipients and timers; unavailable data is shown as a dash.","Показывает подтверждённых получателей и таймеры; недоступные данные обозначаются прочерком."},
   tip_showStock={"Show each warlock's reported Soul Shards. Click the header to expand.","Показывает число осколков у каждого варлока. Нажмите заголовок для раскрытия."},
-  tip_showUnknown={"List unknown players only in the Healthstone tooltip, never as missing.","Имена неизвестных только в подсказке камней здоровья, не в списке отсутствующих."},
   tip_toggleHUD={"Show the HUD if hidden by visibility rules, otherwise fold or unfold it.","Показывает HUD, если он скрыт правилом автопоказа; иначе сворачивает или разворачивает."},
   minimapHint={"Left-click: show / fold / unfold HUD. Right-click: settings. Drag: move icon.","ЛКМ: показать / свернуть / развернуть HUD. ПКМ: настройки. Перетаскивание: переместить значок."},
   tip_reset={"Reset HUD position and size; visibility rules are unchanged.","Сбрасывает позицию и размер панели; правила автопоказа не меняются."},
   tip_summonQueue={"Open summon queue management.","Открывает управление очередью саммонов."},
   hudInvited={"Invited","Приглашён"},hudVerifyArrival={"Verify arrival","Проверить"},
-  hudSummons={"Summon queue","Очередь саммонов"},tip_hudSummons={"Active requests. Click to expand; click a player to manage their request. A warlock name means that warlock has claimed it.","Активные запросы. Нажмите для раскрытия; нажмите имя для управления запросом. Имя варлока означает, что он взял запрос."},
+  hudSummons={"Summon queue","Очередь саммонов"},tip_hudSummons={"Active requests. Click to expand; click a player for available request actions. A warlock name means that warlock has claimed it.","Активные запросы. Нажмите для раскрытия; нажмите имя для действий с запросом. Имя варлока означает, что он взял запрос."},
   summonKeywords={"Summon request phrases","Фразы запроса саммона"},tip_summonKeywords={"Separate exact phrases with semicolons or new lines. Use a final space and * for a prefix, e.g. 123 *. Case and extra whitespace are ignored.","Разделяйте точные фразы точкой с запятой или новой строкой. Пробел и * в конце обозначают начало фразы, например 123 *. Регистр и лишние пробелы не учитываются."},
   summonApply={"Apply phrases","Применить фразы"},summonDefaults={"Reset phrases","Фразы по умолчанию"},summonNear={"Nearby","Рядом"},summonFar={"Out of range","Вне радиуса"},summonUnknown={"Range unknown","Дистанция неизвестна"},summonWaiting={"Waiting","Ожидает"},summonInProgress={"Summoning","Самонит"},
 }

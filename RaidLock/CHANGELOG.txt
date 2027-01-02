@@ -1,3 +1,11 @@
+0.3.2-beta — 2027-01-02
+- Persist the actual user-selected HUD width and height, including across section changes, combat, folding and UI reloads. A reset restores compact auto-fit; migrate previously customized row limits.
+- Simplify the HUD header to a ... context menu (Settings, Lock/Unlock position) and +/- to fold. Use the native context menu when available and a compact fallback otherwise.
+- Remove standalone summon management buttons; click a player in the inline queue to claim, mark an invitation, release, complete or cancel as appropriate. Shared queue behavior remains compatible.
+- Consolidate all six main HUD section visibility switches into General. Remove the unknown-player names preference; show only the unknown Healthstone count in its tooltip.
+- Remove the portal provider and utility-duty UI, stale declarations, and portal budget display; retain legacy protocol fields for compatibility.
+- 914 automated Lua checks passed. Live Forever 1.60.1/1.60.2 texture, menu, resize and multiplayer verification remains pending.
+
 0.3.1-beta — 2027-01-02
 - Replaced My Tasks and combat tiles with six compact independently collapsible HUD sections: missing Healthstones (confirmed / entire group), Soulstone timers, Soulstone cooldown, Soul Shards, Curses and Summon queue.
 - Minimize to one strip with +/-; pin/unpin header dragging and resize from the lower-right corner. Solo/party/raid auto-visibility preferences are separate; defaults hide solo and show in groups.

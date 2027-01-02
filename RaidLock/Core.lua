@@ -166,16 +166,32 @@ function R.initDB()
     R.db.showSSCD=true;R.db.showHSAssignments=false;R.db.parseHSChat=false;R.db.compactCombat=false;R.db.readyExpand=false;R.db.showMyTasks=false;R.db.stockHS=false;R.db.stockSS=false
     R.db.schema=4
   end
+  -- Version 0.3.1 stored a row limit, not the actual height. Adopt a
+  -- manually changed legacy limit; default profiles retain compact auto-fit.
+  if type(R.db.hudHeight)~="number" then
+    local rows=R.db.hudRows
+    R.db.hudHeight=type(rows)=="number" and rows==rows and rows~=R.defaults.hudRows
+      and 38+21*math.max(5,math.min(25,math.floor(rows))) or 0
+  end
   for k,v in pairs(R.defaults) do
     if type(R.db[k])~=type(v) then R.db[k]=v end
   end
   R.db.hidden=nil -- manual override is runtime-only
+  R.db.showUnknown=nil;R.db.unknownExpanded=nil -- retired tooltip settings
   if R.db.scale~=R.db.scale then R.db.scale=R.defaults.scale end
   R.db.scale=math.max(.65,math.min(1.6,R.db.scale))
   if R.db.hudWidth~=R.db.hudWidth then R.db.hudWidth=R.defaults.hudWidth end
   if R.db.hudRows~=R.db.hudRows then R.db.hudRows=R.defaults.hudRows end
   R.db.hudWidth=math.floor(math.max(270,math.min(480,R.db.hudWidth)))
   R.db.hudRows=math.floor(math.max(5,math.min(25,R.db.hudRows)))
+  if R.db.hudHeight~=R.db.hudHeight or R.db.hudHeight<=0 then R.db.hudHeight=0
+  else R.db.hudHeight=math.floor(math.max(38+5*21,math.min(38+25*21,R.db.hudHeight))+.5) end
+  -- Portal/utility declarations are retired from the UI; keep the wire
+  -- fields for older peers but don't restore stale local assignments.
+  R.db.showPortal=false;R.db.showUtility=false
+  if type(R.db.coordResume)=="table" then
+    R.db.coordResume.portal=false;R.db.coordResume.utility="none";R.db.coordResume.mark=0
+  end
   if #R.db.summonKeywords>512 or not R.db.summonKeywords:find("[^%s;]") then R.db.summonKeywords=R.defaults.summonKeywords end
   if R.db.shardReserve~=R.db.shardReserve then R.db.shardReserve=R.defaults.shardReserve end
   R.db.shardReserve=math.floor(math.max(0,math.min(40,R.db.shardReserve)))

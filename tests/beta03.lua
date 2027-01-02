@@ -117,7 +117,10 @@ for _,v in ipairs(A.view().utilities) do if v.id==B.me then util=v end end
 check(portal and portal.assigned and portal.cost==5,"portal provider cost synced")
 check(util and util.utility=="imp" and util.mark==1,"utility declaration sync")
 check(A.view().plans[B.me].noCurse,"explicit no duty synced")
-eq(A.ready().budget.perLock[B.me].portal,5,"conservative portal reagent estimate")
+eq(A.ready().budget.perLock[B.me].portal,0,"retired portal provider excluded from current UI budget")
+A.db.showPortal=true -- exercise the retained legacy compatibility path explicitly
+eq(A.ready().budget.perLock[B.me].portal,5,"legacy conservative portal reagent estimate")
+A.db.showPortal=false
 -- Request and invitation remain declarations, target's report separate.
 check(A.Coord.request(id(10)),"summon request")
 check(A.Coord.claim(id(10)),"summon claim")
