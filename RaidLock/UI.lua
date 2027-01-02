@@ -15,6 +15,17 @@ local function bg(f,a)
   f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
   f:SetBackdropColor(.045,.037,.065,a or .94);f:SetBackdropBorderColor(.26,.21,.36,.95)
 end
+-- Composite each window's descendants together: unrelated add-on child
+-- frames must not be interleaved with our backdrop, labels or controls.
+local function windowLayer(f,interactive)
+  R.safe(f.SetFlattensRenderLayers,f,true)
+  if interactive then R.safe(f.SetToplevel,f,true) end
+end
+local function showWindow(f)
+  f:Show()
+  -- Raise only on an explicit open, never on a periodic data refresh.
+  R.safe(f.Raise,f)
+end
 local function font(parent,size,layer)
   local fs=parent:CreateFontString(nil,layer or "OVERLAY","GameFontHighlightSmall")
   fs:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",size or 11,"")
@@ -43,6 +54,22 @@ local function button(parent, label, width, height, cb)
   b:SetScript("OnLeave",function(self) buttonBorder(self,false);if GameTooltip then GameTooltip:Hide() end end)
   b:SetScript("OnClick",cb)
   return b
+end
+-- Plain graphic header controls: their hit target is larger than the glyph,
+-- and neither the normal nor the hovered state uses backdrop/highlight art.
+local function headerIconButton(parent,width,height,cb)
+  local b=CreateFrame("Button",nil,parent);b:SetSize(width,height);b:EnableMouse(true)
+  b:RegisterForClicks("LeftButtonUp")
+  b:SetScript("OnEnter",function(self) tooltip(self,self.tipKey and R.L(self.tipKey)) end)
+  b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+  b:SetScript("OnClick",cb)
+  return b
+end
+local function headerMark(b,w,h,x)
+  local mark=b:CreateTexture(nil,"ARTWORK")
+  mark:SetSize(w,h);mark:SetPoint("CENTER",b,"CENTER",x or 0,0)
+  mark:SetColorTexture(COL.purple[1],COL.purple[2],COL.purple[3],.95)
+  return mark
 end
 local function timer(exp,now)
   if not exp or exp<0 then return "-" end
@@ -92,23 +119,6 @@ local function coordView(model,now)
       myPortal=false,myUtility="imp",myMark=1,previewMe=a,plans={[a]={reserve=3,mask=5},[b]={reserve=4,mask=2}},hsWork={[a]=2,[b]=1},hsUnallocated=0}
   end
   return R.Coord and R.Coord.view and R.Coord.view(model,now) or nil
-end
-local function readyView(model,now,coord)
-  return R.Ready and R.Ready.view and R.Ready.view(model,now,coord) or nil
-end
-local function budgetText(b)
-  if not b then return "?" end
-  local available=b.reported==0 and "-" or tostring(b.available or "-")
-  return available.." / "..(b.unknown and "-" or tostring(b.needed or "-"))
-end
-local function personalColor(status)
-  return status=="ready" and COL.green or status=="missing" and COL.red or COL.gold
-end
-local function issueText(detail) return type(detail)=="string" and detail or tostring(detail or "") end
-local function readyReason(ready)
-  if ready and ready.reason=="afterWipe" then return "afterWipeStatus" end
-  if ready and ready.reason=="manualReady" then return "manualReadyStatus" end
-  return "readyCheckStatus"
 end
 local roleKeys={TANK="roleTank",HEALER="roleHealer",DAMAGER="roleDamage"}
 local function roleText(r) return R.L(roleKeys[r and r.role] or "roleUnknown") end
@@ -246,7 +256,7 @@ end
 function R.hudAutomatic()
   if not R.db then return false,"hudRuleHidden" end
   local mode=visibilityContext();local d=R.db
-  if not (R.isLock or d.showNonWarlock) then return false,"hudNonWarlock" end
+  if not R.isLock then return false,"hudNonWarlock" end
   if (mode=="raid" and d.showRaid) or (mode=="party" and d.showParty) or (mode=="solo" and d.showSolo) then return true,"hudVisible" end
   return false,"hudRuleHidden"
 end
@@ -257,7 +267,7 @@ function R.hudAllowed()
   return automatic,reason
 end
 local function hudStatus()
-  if R.demo then return "preview" end
+  if R.demo and R.isLock then return "preview" end
   local _,why=R.hudAllowed();return why
 end
 function R.setHUDCollapsed(collapsed)
@@ -270,8 +280,8 @@ function R.hideHUD() R.setHUDCollapsed(true) end
 function R.toggleHUD()
   if not R.db then return end
   local allowed,why=R.hudAllowed()
-  if R.demo or allowed then R.setHUDCollapsed(not R.db.hudCollapsed)
-  elseif why=="hudNonWarlock" then R.openOptions("visibility")
+  if why=="hudNonWarlock" then R.openOptions("sync")
+  elseif R.demo or allowed then R.setHUDCollapsed(not R.db.hudCollapsed)
   else R.manualHUD=true;R.setHUDCollapsed(false) end
 end
 function R.resetAutomaticHUD()
@@ -304,8 +314,8 @@ local function openMenu(owner,entries)
     if ok then return end
   end
   if not f then
-    f=CreateFrame("Frame",nil,R.hud,"BackdropTemplate");R.hudMenu=f;bg(f,1)
-    f:SetFrameStrata("DIALOG");f:SetFrameLevel(20);f:EnableMouse(true);f:SetClampedToScreen(true);f.items={}
+    f=CreateFrame("Frame",nil,UIParent,"BackdropTemplate");R.hudMenu=f;bg(f,1)
+    f:SetFrameStrata("DIALOG");windowLayer(f,true);f:EnableMouse(true);f:SetClampedToScreen(true);f.items={}
   end
   f.owner=owner;f:ClearAllPoints();f:SetPoint("TOPRIGHT",owner,"BOTTOMRIGHT",0,-3);f:SetSize(228,8+#entries*27)
   for i,entry in ipairs(entries) do
@@ -314,7 +324,7 @@ local function openMenu(owner,entries)
     item:SetEnabled(entry.action~=nil);item:SetScript("OnClick",function() f:Hide();if entry.action then entry.action() end end);item:Show()
   end
   for i=#entries+1,#f.items do f.items[i]:Hide() end
-  f:Show()
+  showWindow(f)
 end
 function R.openHUDMenu(owner)
   openMenu(owner or R.hud.gear,{
@@ -349,6 +359,41 @@ function R.openSummonMenu(owner,id)
   if #entries==0 then entries[1]={key="hudMenuEmpty"} end
   openMenu(owner,entries)
 end
+-- The hit target remains mouse-enabled even when all of its artwork is hidden.
+local function refreshResizeGrip(f)
+  local grip=f.grip
+  if not grip then return end
+  local visible=grip.hovered or f.resizing
+  for _,mark in ipairs(grip.marks) do
+    if visible then mark:Show() else mark:Hide() end
+  end
+end
+local function clearResizeGrip(f)
+  local grip=f.grip
+  if not grip then return end
+  if grip.hovered and GameTooltip then GameTooltip:Hide() end
+  grip.hovered=false
+  refreshResizeGrip(f)
+end
+local function drawResizeGrip(grip)
+  grip.marks={}
+  for _,length in ipairs({12,8,4}) do
+    local mark=type(grip.CreateLine)=="function" and R.safe(grip.CreateLine,grip,nil,"OVERLAY")
+    if mark then
+      mark:SetThickness(1.2);mark:SetColorTexture(.76,.62,.97,.85)
+      mark:SetStartPoint("BOTTOMRIGHT",grip,-2-length,2)
+      mark:SetEndPoint("BOTTOMRIGHT",grip,-2,2+length)
+      mark:Hide();grip.marks[#grip.marks+1]=mark
+    else
+      -- Same diagonal shape if the client cannot create a native Line.
+      for i=0,length do
+        local p=grip:CreateTexture(nil,"OVERLAY")
+        p:SetSize(1.4,1.4);p:SetPoint("CENTER",grip,"BOTTOMRIGHT",-2-length+i,2+i)
+        p:SetColorTexture(.76,.62,.97,.85);p:Hide();grip.marks[#grip.marks+1]=p
+      end
+    end
+  end
+end
 local function stopResize(f,render)
   if not f.resizing then return end
   f.resizing=false;f:StopMovingOrSizing()
@@ -356,13 +401,16 @@ local function stopResize(f,render)
   R.db.hudHeight=clamp(math.floor(f:GetHeight()+.5),MIN_H,MAX_H)
   R.db.hudRows=clamp(math.floor((R.db.hudHeight-PAD_H)/RH+.5),5,25) -- legacy migration only
   R.savePosition();R.position()
+  refreshResizeGrip(f)
   if render then R.render() end
 end
 function R.createHUD()
   if R.hud then return end
   local f=CreateFrame("Frame","RaidLockHUD",UIParent,"BackdropTemplate");R.hud=f;f.resizing=false;f.moving=false;bg(f)
   f:SetSize(W,48);f:SetFrameStrata("MEDIUM");f:SetFrameLevel(1);f:SetMovable(true);f:SetResizable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
+  windowLayer(f,false)
   f:SetScript("OnHide",function(self)
+    clearResizeGrip(self)
     stopResize(self,false)
     if self.moving then self.moving=false;self:StopMovingOrSizing();R.savePosition();R.position() end
     R.closeHUDMenu()
@@ -378,36 +426,41 @@ function R.createHUD()
   f.summaryIcon=header:CreateTexture(nil,"ARTWORK");f.summaryIcon:SetSize(14,14);f.summaryIcon:SetPoint("RIGHT",f.sync,"LEFT",-4,0);f.summaryIcon:SetTexture(nativeIcon("hs"));f.summaryIcon:SetTexCoord(.06,.94,.06,.94);f.summaryIcon:Hide()
   header:SetScript("OnEnter",function(self) tooltip(self,R.L("peer").."\n"..(R.chatLocked() and R.L("paused") or R.L("syncOn")).."\n"..R.L("tip_hudHeader")) end)
   header:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-  f.gear=button(f,"...",23,20,function() R.openHUDMenu(f.gear) end);f.gear:SetPoint("TOPRIGHT",-26,-4);f.gear.tipKey="hudMenu"
-  f.collapseBtn=button(f,"-",20,20,function() R.setHUDCollapsed(not R.db.hudCollapsed) end);f.collapseBtn:SetPoint("TOPRIGHT",-4,-4)
-  local line=f:CreateTexture(nil,"ARTWORK");line:SetColorTexture(.3,.25,.4,.7);line:SetPoint("TOPLEFT",5,-27);line:SetPoint("TOPRIGHT",-5,-27);line:SetHeight(1);f.line=line
+  f.gear=headerIconButton(f,23,20,function() R.openHUDMenu(f.gear) end);f.gear:SetPoint("TOPRIGHT",-26,-4);f.gear.tipKey="hudMenu"
+  f.gear.dots={headerMark(f.gear,2,2,-5),headerMark(f.gear,2,2,0),headerMark(f.gear,2,2,5)}
+  f.collapseBtn=headerIconButton(f,20,20,function() R.setHUDCollapsed(not R.db.hudCollapsed) end);f.collapseBtn:SetPoint("TOPRIGHT",-4,-4)
+  f.collapseBtn.horizontal=headerMark(f.collapseBtn,10,1.5)
+  f.collapseBtn.vertical=headerMark(f.collapseBtn,1.5,10);f.collapseBtn.vertical:Hide()
   local scroll=CreateFrame("ScrollFrame",nil,f);f.scroll=scroll;scroll:SetPoint("TOPLEFT",5,-30);scroll:SetPoint("BOTTOMRIGHT",-5,8)
   local child=CreateFrame("Frame",nil,scroll);child:SetSize(W-10,1);scroll:SetScrollChild(child);f.child=child;f.rows={}
   scroll:EnableMouseWheel(true);scroll:SetScript("OnMouseWheel",function(self,d)
     local max=math.max(0,child:GetHeight()-self:GetHeight());self:SetVerticalScroll(math.max(0,math.min(max,self:GetVerticalScroll()-d*RH*2)))
   end)
-  f.grip=CreateFrame("Button",nil,f);f.grip:SetSize(16,16);f.grip:SetPoint("BOTTOMRIGHT",-1,1);f.grip:SetFrameLevel((R.safe(f.GetFrameLevel,f) or 1)+5);f.grip:EnableMouse(true)
-  for i=1,3 do local t=f.grip:CreateTexture(nil,"OVERLAY");t:SetSize(2,2+i*3);t:SetPoint("BOTTOMRIGHT",-2-(i-1)*3,2);t:SetColorTexture(.76,.62,.97,.8) end
-  f.grip:SetScript("OnEnter",function(self) tooltip(self,R.L("hudResize")) end);f.grip:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+  f.grip=CreateFrame("Button",nil,f);f.grip:SetSize(18,18);f.grip:SetPoint("BOTTOMRIGHT",-1,1);f.grip:SetFrameLevel((R.safe(f.GetFrameLevel,f) or 1)+5);f.grip:EnableMouse(true)
+  drawResizeGrip(f.grip)
+  f.grip:SetScript("OnEnter",function(self) self.hovered=true;refreshResizeGrip(f);if not f.resizing then tooltip(self,R.L("hudResize")) end end)
+  f.grip:SetScript("OnLeave",function(self) self.hovered=false;refreshResizeGrip(f);if GameTooltip then GameTooltip:Hide() end end)
+  f.grip:SetScript("OnHide",function() clearResizeGrip(f) end)
   f.grip:SetScript("OnMouseDown",function(_,mouse) if mouse=="LeftButton" and not R.db.hudCollapsed and not f.resizing then
-    R.closeHUDMenu();f.resizing=true;f:StartSizing("BOTTOMRIGHT")
+    R.closeHUDMenu();f.resizing=true;refreshResizeGrip(f);if GameTooltip then GameTooltip:Hide() end;f:StartSizing("BOTTOMRIGHT")
   end end)
-  f.grip:SetScript("OnMouseUp",function() stopResize(f,true) end)
+  f.grip:SetScript("OnMouseUp",function(_,mouse) if mouse=="LeftButton" then stopResize(f,true) end end)
   f:SetScript("OnSizeChanged",function(self,width) if self.resizing then self.child:SetWidth(math.max(1,width-10)) end end)
   R.position();f:Hide()
 end
 function R.render()
   if not R.hud or not R.db then return end
-  local f=R.hud;local d=R.db;local allowed=R.hudAllowed()
-  if not R.demo and not allowed and not (R.tasks and R.tasks:IsShown()) then f:Hide();if R.refreshHUDStatus then R.refreshHUDStatus() end;return end
+  local f=R.hud;local d=R.db;local allowed=R.hudAllowed();local preview=R.demo and R.isLock
+  if not preview and not allowed and not (R.tasks and R.tasks:IsShown()) then f:Hide();if R.refreshHUDStatus then R.refreshHUDStatus() end;return end
   local model=R.demo and R.previewModel() or R.model;local now=R.now()
   local coord
-  if R.tasks and R.tasks:IsShown() then coord=coordView(model,now);R.refreshTasks(model,now,coord,readyView(model,now,coord)) end
-  if not R.demo and not allowed then f:Hide();if R.refreshHUDStatus then R.refreshHUDStatus() end;return end
+  if R.tasks and R.tasks:IsShown() then coord=coordView(model,now);R.refreshTasks(model,now,coord) end
+  if not preview and not allowed then f:Hide();if R.refreshHUDStatus then R.refreshHUDStatus() end;return end
   if f.resizing then return end
   local view,v=R.makeRows(model,now,coord)
   f:SetWidth(d.hudWidth or W);f.child:SetWidth((d.hudWidth or W)-10)
-  f.collapseBtn.label:SetText(d.hudCollapsed and "+" or "-");f.collapseBtn.tipKey=d.hudCollapsed and "hudExpand" or "hudCollapse"
+  if d.hudCollapsed then f.collapseBtn.vertical:Show() else f.collapseBtn.vertical:Hide() end
+  f.collapseBtn.tipKey=d.hudCollapsed and "hudExpand" or "hudCollapse"
   if d.hudCollapsed then
     f.summaryIcon:Hide();f.sync:SetText("")
     if d.showMissing then
@@ -415,11 +468,11 @@ function R.render()
     elseif d.showSummons then
       for _,r in ipairs(view) do if r.header and r.section=="summonExpanded" then f.summaryIcon:SetTexture(nativeIcon("summon"));f.sync:SetText(r.right);textColor(f.sync,r.rightColor);f.summaryIcon:Show();break end end
     end
-    f.line:Hide();f.scroll:Hide();f.grip:Hide();f:SetHeight(HEADER_H);f:Show()
+    f.scroll:Hide();clearResizeGrip(f);f.grip:Hide();f:SetHeight(HEADER_H);f:Show()
     if R.refreshHUDStatus then R.refreshHUDStatus() end;return
   end
   f.summaryIcon:Hide();f.sync:SetText(R.demo and R.L("preview") or "");textColor(f.sync,COL.green)
-  f.line:Show();f.scroll:Show();f.grip:Show()
+  f.scroll:Show();f.grip:Show()
   for i,r in ipairs(view) do
     local b=f.rows[i] or row(f.child);f.rows[i]=b
     b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*RH);b:SetPoint("TOPRIGHT",0,-(i-1)*RH)
@@ -442,8 +495,7 @@ local sections={
   {id="main",key="sectionMain",checks={"showMissing","showSS","showSSCD","showStock","showCurses","showSummons"}},
   {id="curses",key="sectionCurses",iconKey="curse",checks={"noCurseDuty"}},
   {id="coord",key="sectionCoord",iconKey="summon",checks={"parseSummonChat"}},
-  {id="ready",key="sectionReady",iconKey="ready",checks={"showReadiness","afterWipe","showBudget","showPet","expectSacrifice","showSessionStats"}},
-  {id="visibility",key="sectionVisibility",checks={"showSolo","showParty","showRaid","showNonWarlock"}},
+  {id="visibility",key="sectionVisibility",checks={"showSolo","showParty","showRaid"}},
   {id="display",key="sectionDisplay",checks={}},
   {id="sync",key="sectionSync",checks={"share"}},
 }
@@ -452,6 +504,28 @@ local function addIcon(b,icon,size)
   local t=b:CreateTexture(nil,"ARTWORK");t:SetSize(size,size);t:SetPoint("LEFT",7,0);t:SetTexCoord(.06,.94,.06,.94);b.icon=t
   if icon then t:SetTexture(icon);t:Show() else t:Hide() end
   b.label:ClearAllPoints();b.label:SetPoint("TOPLEFT",size+14,-1);b.label:SetPoint("BOTTOMRIGHT",-6,1);b.label:SetJustifyH("LEFT")
+end
+local function navStyle(b)
+  if b.selected then b.fill:SetColorTexture(.28,.18,.42,.9);textColor(b.label,COL.purple)
+  elseif b.hovered then b.fill:SetColorTexture(.21,.15,.30,.7);textColor(b.label,COL.white)
+  else b.fill:SetColorTexture(0,0,0,0);textColor(b.label,COL.white) end
+end
+local function navigation(parent,width,height,cb)
+  local b=CreateFrame("Button",nil,parent);b:SetSize(width,height);b:EnableMouse(true)
+  b.fill=b:CreateTexture(nil,"BACKGROUND");b.fill:SetAllPoints()
+  b.label=font(b,12);b.label:SetPoint("TOPLEFT",10,0);b.label:SetPoint("BOTTOMRIGHT",-6,0)
+  b.label:SetWordWrap(false)
+  b:SetScript("OnEnter",function(self) self.hovered=true;navStyle(self) end)
+  b:SetScript("OnLeave",function(self) self.hovered=false;navStyle(self) end)
+  b:SetScript("OnClick",cb);navStyle(b);return b
+end
+local function checkbox(parent,width,cb)
+  local b=CreateFrame("CheckButton",nil,parent,"UICheckButtonTemplate")
+  b:SetSize(24,24);b:SetHitRectInsets(0,24-width,0,0);b:EnableMouse(true);b:RegisterForClicks("LeftButtonUp")
+  b.label=font(b,12);b.label:SetPoint("LEFT",b,"RIGHT",6,0);b.label:SetPoint("RIGHT",b,"LEFT",width-6,0);b.label:SetWordWrap(false)
+  b:SetScript("OnEnter",function(self) tooltip(self,self.tipKey and R.L(self.tipKey) or self.tip) end)
+  b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+  b:SetScript("OnClick",cb);return b
 end
 local function toggleSetting(k)
   R.db[k]=not R.db[k]
@@ -476,10 +550,10 @@ function R.selectCurse(id)
   R.db.curse=id;R.sample(true);if R.Coord then R.Coord.resync(true) end;R.render();R.refreshOptions()
 end
 function R.refreshHUDStatus()
-  local f=R.options;if not f or not f.hudStatus or not f.toggle then return end
+  local f=R.options;if not f or not f.hudStatus then return end
   local status=hudStatus();local shown=status=="hudVisible" or status=="hudManualVisible" or status=="preview"
+  if R.isLock then f.preview:Show();f.statsBtn:Show() else f.preview:Hide();f.statsBtn:Hide() end
   f.hudStatus:SetText(R.L(status));textColor(f.hudStatus,shown and COL.green or COL.gold)
-  f.toggle.label:SetText(R.L(shown and (R.db.hudCollapsed and "hudExpand" or "hudCollapse") or "showHUD"))
   if f.syncStatus then
     f.syncStatus:SetText(R.L(not R.db.share and "syncOff" or R.chatLocked() and "paused" or "syncOn"))
     textColor(f.syncStatus,(R.db.share and not R.chatLocked()) and COL.green or COL.gold)
@@ -491,7 +565,7 @@ function R.selectOptionSection(id)
   for _,section in ipairs(sections) do
     local page,b=f.pages[section.id],f.tabs[section.id]
     local selected=section.id==id
-    b.selected=selected;buttonBorder(b,false);textColor(b.label,selected and COL.green or COL.white)
+    b.selected=selected;navStyle(b)
     if selected then page:Show() else page:Hide() end
   end
 end
@@ -499,23 +573,24 @@ function R.createOptions()
   if R.options then return end
   local f=CreateFrame("Frame","RaidLockOptions",UIParent,"BackdropTemplate");R.options=f
   bg(f,1);f:SetSize(660,500);f:SetPoint("CENTER");f:SetFrameStrata("DIALOG");f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
+  windowLayer(f,true)
   local drag=CreateFrame("Frame",nil,f);drag:SetPoint("TOPLEFT",7,-4);drag:SetPoint("TOPRIGHT",-40,-4);drag:SetHeight(29)
   drag:EnableMouse(true);drag:RegisterForDrag("LeftButton");drag:SetScript("OnDragStart",function() f:StartMoving() end);drag:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
   f.title=font(drag,16);f.title:SetPoint("LEFT",5,0);textColor(f.title,COL.purple)
   f.close=button(f,"X",25,25,function() f:Hide() end);f.close:SetPoint("TOPRIGHT",-7,-7);f.close.tipKey="tip_close"
   f.note=font(f,11);f.note:SetPoint("TOPLEFT",14,-38);f.note:SetPoint("TOPRIGHT",-14,-38);textColor(f.note,COL.dim)
   f.checks={};f.pages={};f.tabs={};f.curseButtons={};f.selected="main"
+  local sidebar=f:CreateTexture(nil,"BACKGROUND");sidebar:SetPoint("TOPLEFT",8,-64);sidebar:SetSize(174,380);sidebar:SetColorTexture(.073,.057,.10,1);f.sidebar=sidebar
   for i,s in ipairs(sections) do
     local id=s.id
-    local tab=button(f,"",162,32,function() R.selectOptionSection(id) end);tab:SetPoint("TOPLEFT",14,-64-(i-1)*34)
-    if s.iconKey then addIcon(tab,nativeIcon(s.iconKey),20) else tab.label:SetJustifyH("LEFT");tab.label:SetPoint("TOPLEFT",10,-1) end
+    local tab=navigation(f,162,32,function() R.selectOptionSection(id) end);tab:SetPoint("TOPLEFT",14,-68-(i-1)*34)
     f.tabs[id]=tab
-    local p=CreateFrame("Frame",nil,f,"BackdropTemplate");bg(p,.38);p:SetSize(460,380);p:SetPoint("TOPLEFT",186,-64);f.pages[id]=p
+    local p=CreateFrame("Frame",nil,f);p:SetSize(460,380);p:SetPoint("TOPLEFT",186,-64);f.pages[id]=p
     p.title=font(p,15);p.title:SetPoint("TOPLEFT",12,-12);textColor(p.title,COL.purple)
     for index,key in ipairs(s.checks) do
       local k=key
-      local b=button(p,"",436,27,function() toggleSetting(k) end);b:SetPoint("TOPLEFT",12,-42-(index-1)*30)
-      b.label:SetJustifyH("LEFT");b.label:SetPoint("TOPLEFT",8,-1);b.tipKey="tip_"..k;f.checks[k]=b
+      local b=checkbox(p,436,function() toggleSetting(k) end);b:SetPoint("TOPLEFT",12,-42-(index-1)*30)
+      b.tipKey="tip_"..k;f.checks[k]=b
     end
     p:Hide()
   end
@@ -543,13 +618,6 @@ function R.createOptions()
       f.curseButtons[id]=b;i=i+1
     end
   end
-  f.requireTitle=font(p,11);f.requireTitle:SetPoint("TOPLEFT",12,-224);textColor(f.requireTitle,COL.purple)
-  f.requireButtons={};local j=0
-  for _,c in ipairs(R.curses) do if c.exclusive then
-    local id,key=c.id,R.requiredCurseKeys[c.id]
-    local b=button(p,"",140,26,function() toggleSetting(key) end);b:SetPoint("TOPLEFT",12+(j%3)*148,-243-math.floor(j/3)*31)
-    addIcon(b,R.curseIcon(id),16);b.tipKey="tip_requiredCurses";f.requireButtons[id]=b;j=j+1
-  end end
   p=f.pages.coord
   f.summonPhraseLabel=font(p,12);f.summonPhraseLabel:SetPoint("TOPLEFT",12,-82);textColor(f.summonPhraseLabel,COL.purple)
   local edit=CreateFrame("EditBox",nil,p,"BackdropTemplate");f.summonEdit=edit
@@ -564,30 +632,13 @@ function R.createOptions()
   end
   f.summonApply=button(p,"",214,27,function() applyPhrases(false) end);f.summonApply:SetPoint("TOPLEFT",12,-206);f.summonApply.tipKey="tip_summonKeywords"
   f.summonDefaults=button(p,"",214,27,function() applyPhrases(true) end);f.summonDefaults:SetPoint("TOPLEFT",234,-206);f.summonDefaults.tipKey="tip_summonKeywords"
-  p=f.pages.ready
-  local function valueCycle(key,values,delta)
-    local i=1;for j,v in ipairs(values) do if R.db[key]==v then i=j;break end end
-    R.db[key]=values[(i-1+delta)%#values+1];R.render();R.refreshOptions()
-  end
-  local function spinner(key,y,change,icon)
-    local holder=CreateFrame("Frame",nil,p);holder:SetSize(436,29);holder:SetPoint("TOPLEFT",12,y)
-    local prev=button(holder,"<",30,27,function() change(-1) end);prev:SetPoint("LEFT",0,0);prev.tipKey="tip_"..key
-    local next=button(holder,">",30,27,function() change(1) end);next:SetPoint("RIGHT",0,0);next.tipKey="tip_"..key
-    local label=button(holder,"",368,27,function() change(1) end);label:SetPoint("CENTER",0,0);label.tipKey="tip_"..key
-    if icon then addIcon(label,icon,18) end
-    return label
-  end
-  f.reserve=spinner("shardReserve",-256,function(delta) R.db.shardReserve=math.max(0,math.min(40,(tonumber(R.db.shardReserve) or 0)+delta));if R.Coord then R.Coord.resync(true) end;R.render();R.refreshOptions() end,nativeIcon("shard"))
-  f.pet=spinner("expectPet",-289,function(delta) valueCycle("expectPet",{"any","none","imp","voidwalker","sayaad","felhunter","felguard"},delta) end,nativeIcon("pet"))
-  f.imbue=spinner("expectImbue",-322,function(delta) valueCycle("expectImbue",{"none","firestone","spellstone"},delta) end,nativeIcon("firestone"))
   p=f.pages.sync
   f.syncBtn=button(p,"",436,28,function() R.resync();if R.Coord and R.Coord.resync then R.Coord.resync(true) end;R.render() end);f.syncBtn:SetPoint("TOPLEFT",12,-77);f.syncBtn.tipKey="tip_sync"
   f.syncStatus=font(p,12);f.syncStatus:SetPoint("TOPLEFT",16,-119);f.syncStatus:SetPoint("TOPRIGHT",-12,-119);f.syncStatus:SetWordWrap(true)
 
-  f.audit=button(f,"",162,27,function() f:Hide();R.openIconAudit() end);f.audit:SetPoint("TOPLEFT",14,-383);f.audit.tipKey="tip_iconAudit"
-  f.toggle=button(f,"",162,27,R.toggleHUD);f.toggle:SetPoint("TOPLEFT",14,-453);f.toggle.tipKey="tip_toggleHUD"
-  f.preview=button(f,"",130,27,function() R.demo=not R.demo;R.demoReady=false;R.render();R.refreshOptions() end);f.preview:SetPoint("TOPLEFT",186,-453);f.preview.tipKey="tip_demo"
-  f.hudStatus=font(f,11);f.hudStatus:SetPoint("TOPLEFT",326,-457);f.hudStatus:SetPoint("TOPRIGHT",-14,-457);f.hudStatus:SetWordWrap(true)
+  f.statsBtn=navigation(f,162,32,function() R.openTasks("stats") end);f.statsBtn:SetPoint("TOPLEFT",14,-399)
+  f.preview=checkbox(f,130,function() if R.isLock then R.demo=not R.demo;R.render();R.refreshOptions() end end);f.preview:SetPoint("TOPLEFT",14,-453);f.preview.tipKey="tip_demo"
+  f.hudStatus=font(f,11);f.hudStatus:SetPoint("TOPLEFT",156,-457);f.hudStatus:SetPoint("TOPRIGHT",-14,-457);f.hudStatus:SetWordWrap(true)
   f.beta=font(f,10);f.beta:SetPoint("BOTTOMRIGHT",-14,6);textColor(f.beta,COL.dim)
   -- Settings closure does not alter HUD visibility, folding, or preview mode.
   if UISpecialFrames then tinsert(UISpecialFrames,"RaidLockOptions") end
@@ -605,10 +656,9 @@ function R.refreshOptions()
   f.title:SetText("Raid Lock - "..R.L("settings"));f.note:SetText(R.L("hintTitle"))
   for _,section in ipairs(sections) do
     f.pages[section.id].title:SetText(R.L(section.key));local tab=f.tabs[section.id];tab.label:SetText(R.L(section.key))
-    if section.iconKey and tab.icon then tab.icon:SetTexture(nativeIcon(section.iconKey));tab.icon:Show() end
   end
   for k,b in pairs(f.checks) do
-    b.label:SetText((R.db[k] and "[x]  " or "[ ]  ")..R.L(k));textColor(b.label,R.db[k] and COL.green or COL.white)
+    b:SetChecked(not not R.db[k]);b.label:SetText(R.L(k));textColor(b.label,COL.white)
   end
   f.lang.label:SetText(R.L("language")..": "..(R.db.language=="auto" and R.L("auto") or R.db.language=="ru" and "Русский" or "English"))
   f.scaleLabel:SetText(R.L("scale")..": "..string.format("%.2f",R.db.scale))
@@ -623,17 +673,9 @@ function R.refreshOptions()
     if not learned then textColor(b.label,COL.dim) end
     if b.icon and id~="none" then local icon=R.curseIcon(id);if icon then b.icon:SetTexture(icon);b.icon:Show() else b.icon:Hide() end end
   end
-  f.requireTitle:SetText(R.L("requiredCurses"))
-  for id,b in pairs(f.requireButtons) do
-    b.selected=R.db[R.requiredCurseKeys[id]];buttonBorder(b,false);b.label:SetText(R.curseShort(id));textColor(b.label,b.selected and COL.green or COL.dim)
-    b.icon:SetTexture(R.curseIcon(id))
-  end
-  f.preview.label:SetText(R.L("demo")..(R.demo and " [x]" or ""));f.reset.label:SetText(R.L("reset"));f.minimapReset.label:SetText(R.L("minimapReset"));f.syncBtn.label:SetText(R.L("sync"))
+  f.preview.label:SetText(R.L("demo"));f.preview:SetChecked(R.demo and R.isLock);f.preview:SetEnabled(R.isLock);f.reset.label:SetText(R.L("reset"));f.minimapReset.label:SetText(R.L("minimapReset"));f.syncBtn.label:SetText(R.L("sync"))
   f.summonPhraseLabel:SetText(R.L("summonKeywords"));f.summonApply.label:SetText(R.L("summonApply"));f.summonDefaults.label:SetText(R.L("summonDefaults"))
-  f.audit.label:SetText(R.L("iconAudit"));f.autoVisibility.label:SetText(R.L("useAutoVisibility"))
-  f.reserve.label:SetText(R.L("shardReserve")..": "..tostring(R.db.shardReserve or 0))
-  f.pet.label:SetText(R.L("expectPet")..": "..R.L("pet_"..(R.db.expectPet or "any")))
-  f.imbue.label:SetText(R.L("expectImbue")..": "..R.L("imbue_"..(R.db.expectImbue or "none")))
+  f.statsBtn.label:SetText(R.L("sessionStats"));f.autoVisibility.label:SetText(R.L("useAutoVisibility"))
   f.beta:SetText(R.version.." - "..R.L("beta"))
   R.refreshHUDStatus()
 end
@@ -642,7 +684,7 @@ function R.openOptions(section)
   if R.tasks then R.tasks:Hide() end;if R.iconAudit then R.iconAudit:Hide() end
   if section then R.selectOptionSection(section) end
   if not f:IsShown() then f.summonEdit:SetText(R.db.summonKeywords) end
-  R.refreshOptions();f:Show()
+  R.refreshOptions();showWindow(f)
 end
 function R.toggleOptions()
   R.createOptions();local f=R.options
@@ -651,7 +693,7 @@ end
 
 -- Planning cockpit. Each tab has a different small job, but shares the same
 -- selected character. All mutations are explicit clicks on the live roster.
-local taskTabs={{id="assignments",key="hudSS",icon="ss"},{id="summons",key="summonQueue",icon="summon"},{id="ready",key="sectionReady",icon="ready"}}
+local taskTabs={{id="assignments",key="hudSS",icon="ss"},{id="summons",key="summonQueue",icon="summon"},{id="stats",key="sessionStats",icon="stats"}}
 local function taskModel() return R.demo and R.previewModel() or R.model end
 local function targets(model)
   local t={};for id,m in pairs(model and model.members or {}) do if m.connected~=false then t[#t+1]={id=id,name=m.name or id,class=m.class,subgroup=m.subgroup,role=m.role} end end
@@ -716,6 +758,7 @@ function R.createTasks()
   if R.tasks then return end
   local f=CreateFrame("Frame","RaidLockTasks",UIParent,"BackdropTemplate");R.tasks=f
   bg(f,1);f:SetSize(540,444);f:SetPoint("CENTER");f:SetFrameStrata("DIALOG");f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
+  windowLayer(f,true)
   local drag=CreateFrame("Frame",nil,f);drag:SetPoint("TOPLEFT",8,-4);drag:SetPoint("TOPRIGHT",-40,-4);drag:SetHeight(29);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton")
   drag:SetScript("OnDragStart",function() f:StartMoving() end);drag:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
   f.title=font(drag,16);f.title:SetPoint("LEFT",4,0);textColor(f.title,COL.purple)
@@ -735,17 +778,16 @@ function R.createTasks()
   f.buttons.taskSSPlan=taskButton(p,"taskSSPlan",248,8,-43,function() taskAction("setSSTarget",f.target,true) end)
   f.buttons.taskClearSS=taskButton(p,"taskClearSS",248,264,-43,function() taskAction("setSSTarget",nil,true) end)
   taskScroll(p,-80)
-  p=f.pages.ready
-  f.scanReady=taskButton(p,"taskScanReady",504,8,-8,function() if not R.demo and R.isLock and R.db.showReadiness and R.Ready and R.Ready.startCheck then R.Ready.startCheck(30,true);R.render() end end);taskScroll(p,-44)
+  p=f.pages.stats;taskScroll(p,-8)
   f.roster=CreateFrame("Frame",nil,f,"BackdropTemplate");bg(f.roster,1);f.roster:SetFrameLevel((R.safe(f.GetFrameLevel,f) or 1)+10);f.roster:SetPoint("TOPLEFT",10,-80);f.roster:SetSize(520,329)
   f.roster.back=taskButton(f.roster,"taskRosterClose",504,8,-8,function() f.rosterOpen=false;R.refreshTasks() end);f.roster.back.tipKey="tip_taskRosterAll";taskScroll(f.roster,-44);f.roster:Hide()
   f.noticeText=font(f,11);f.noticeText:SetPoint("TOPLEFT",12,-418);f.noticeText:SetPoint("TOPRIGHT",-12,-418);f.noticeText:SetWordWrap(false);textColor(f.noticeText,COL.gold)
   if UISpecialFrames then tinsert(UISpecialFrames,"RaidLockTasks") end
   f:Hide()
 end
-function R.refreshTasks(model,now,coord,ready)
+function R.refreshTasks(model,now,coord)
   local f=R.tasks;if not f then return end
-  model=model or taskModel();now=now or R.now();coord=coord or coordView(model,now);ready=ready or readyView(model,now,coord)
+  model=model or taskModel();now=now or R.now();coord=coord or coordView(model,now)
   f.title:SetText("Raid Lock - "..R.L("tasks"));for _,tab in ipairs(taskTabs) do local b=f.tabs[tab.id];b.label:SetText(R.L(tab.key));b.icon:SetTexture(nativeIcon(tab.icon)) end
   f.targets=targets(model);local selected,index
   for i,m in ipairs(f.targets) do if m.id==f.target then selected,index=m,i;break end end
@@ -763,7 +805,6 @@ function R.refreshTasks(model,now,coord,ready)
     taskRelease=lock and queue and claim==R.me,taskDone=lock and queue and (not claim or claim==R.me),taskCancel=allowed and queue and (f.target==R.me or lock and (not claim or claim==R.me)),
     taskSSPlan=lock and selected,taskClearSS=lock and coord.mySSTarget~=nil}
   for key,b in pairs(f.buttons) do b.label:SetText(R.L(key));b:SetEnabled(not not enabled[key]);textColor(b.label,enabled[key] and COL.white or COL.dim) end
-  f.scanReady.label:SetText(R.L("taskScanReady"));f.scanReady:SetEnabled(not R.demo and R.isLock and R.Ready~=nil and R.db.showReadiness)
   f.noticeText:SetText(R.L(R.demo and "taskPreview" or f.notice or mode=="solo" and "noGroup" or not R.db.share and "syncOff" or ""))
   local r={};local function select(id) return function() f.target=id;f.notice=nil;f.rosterOpen=false;R.refreshTasks() end end
   f.roster.back.label:SetText(R.L("taskRosterClose"))
@@ -805,52 +846,30 @@ function R.refreshTasks(model,now,coord,ready)
   else add(r,R.L("taskUnavailable"),"",COL.dim) end
   fillTasks(f.pages.assignments,r)
   r={}
-  if ready then
-    if R.db.showReadiness then
-      add(r,R.L(ready.active and readyReason(ready) or "readyIssues"),tostring(#(ready.issues or {})),COL.purple,COL.dim,nativeIcon("ready"))
-      for _,p in ipairs(ready.issues or {}) do add(r,R.L(p.key),issueText(p.detail),COL.white,personalColor(p.status),p.icon,R.L(p.key).."\n"..issueText(p.detail)) end
-      if #(ready.issues or {})==0 then add(r,R.L("noIssues"),"",COL.green) end
-      for _,p in ipairs(ready.personal or {}) do if p.status=="ready" then add(r,R.L(p.key),issueText(p.detail),COL.white,personalColor(p.status),p.icon,R.L(p.key).."\n"..issueText(p.detail)) end end
-    end
-    if R.db.showStock then
-      local all=M.view(model,now)
-      add(r,R.L("hudShards"),"",COL.purple,COL.dim,nativeIcon("shard"))
-      for _,w in ipairs(all.locks) do add(r,w.name,w.p and w.p.shards>=0 and tostring(w.p.shards) or "-",classColor(w.class),COL.white) end
-    end
-    if R.db.showBudget and ready.budget then
-      local b=ready.budget;add(r,R.L("shardBudget"),budgetText(b),COL.purple,b.short and b.short>0 and COL.red or b.unknown and COL.gold or COL.green,nativeIcon("shard"),R.L("tip_shardReserve"))
-      for _,e in ipairs({{"budgetHS","reservedHS","hs"},{"budgetSummons","summons","summon"},{"budgetSS","ss","ss"},{"budgetGroupReserve","reserve","shard"}}) do add(r,R.L(e[1]),tostring(b[e[2]] or 0),COL.white,COL.dim,nativeIcon(e[3])) end
-      if b.perLock then
-        add(r,R.L("budgetPerLock"),"",COL.purple,COL.dim,nativeIcon("shard"))
-        local list={};for _,w in pairs(b.perLock) do list[#list+1]=w end;table.sort(list,function(a,c)return a.name<c.name end)
-        for _,w in ipairs(list) do
-          local amount=(w.available and tostring(w.available) or "-").." / "..(w.uncertain and "-" or tostring(w.needed))
-          add(r,w.name,amount,COL.white,w.short and w.short>0 and COL.red or w.uncertain and COL.gold or COL.dim,nativeIcon("shard"),R.L("budgetHS")..": "..w.hs.."\n"..R.L("budgetSummons")..": "..w.summons.."\n"..R.L("budgetSS")..": "..w.ss.."\n"..R.L("budgetGroupReserve")..": "..w.reserve)
-        end
-      end
-    end
-    if R.db.showSessionStats and ready.stats then
-      add(r,R.L("sessionStats"),"",COL.purple,COL.dim,nativeIcon("stats"))
-      for _,entry in ipairs({{"statsGained","gained","shard"},{"statsSpent","spent","shard"},{"statsHS","hs","hs"},{"statsSummons","summons","summon"},{"statsSS","ss","ss"}}) do add(r,R.L(entry[1]),tostring(ready.stats[entry[2]] or 0),COL.white,COL.dim,nativeIcon(entry[3])) end
+  local stats=R.Session and R.Session.view(R.demo)
+  if stats and R.isLock then
+    for _,entry in ipairs({{"statsGained","gained","shard"},{"statsSpent","spent","shard"},{"statsHS","hs","hs"},{"statsSummons","summons","summon"},{"statsSS","ss","ss"}}) do
+      add(r,R.L(entry[1]),tostring(stats[entry[2]] or 0),COL.white,COL.dim,nativeIcon(entry[3]))
     end
   else add(r,R.L("taskUnavailable"),"",COL.dim) end
-  fillTasks(f.pages.ready,r)
+  fillTasks(f.pages.stats,r)
 end
 function R.openTasks(page,id)
   R.closeHUDMenu();visibilityContext();R.createTasks();local f=R.tasks
   if R.options then R.options:Hide() end;if R.iconAudit then R.iconAudit:Hide() end
   if id then f.target=id end
-  R.selectTaskPage(page or f.selected);f:Show()
+  R.selectTaskPage(page or f.selected);showWindow(f)
 end
 
 -- Native texture inspection is intentionally local and read-only; the IDs or
 -- paths shown on hover help identify incorrect client icons in screenshots.
-local gallery={{key="minimap",label="minimapIcon"},{key="hs",label="sectionHS"},{key="ss",label="sectionSS"},{key="shard",label="shards"},{key="curse",label="curses"},{key="summon",label="summonQueue"},{key="ready",label="sectionReady"},{key="pet",label="showPet"},{key="sacrifice",label="expectSacrifice"},{key="firestone",label="imbue_firestone"},{key="spellstone",label="imbue_spellstone"},{key="stats",label="sessionStats"}}
+local gallery={{key="minimap",label="minimapIcon"},{key="hs",label="sectionHS"},{key="ss",label="sectionSS"},{key="shard",label="shards"},{key="curse",label="curses"},{key="summon",label="summonQueue"},{key="stats",label="sessionStats"}}
 function R.openIconAudit()
   R.closeHUDMenu()
   local f=R.iconAudit
   if not f then
     f=CreateFrame("Frame","RaidLockIconAudit",UIParent,"BackdropTemplate");R.iconAudit=f;bg(f,1);f:SetSize(620,446);f:SetPoint("CENTER");f:SetFrameStrata("DIALOG");f:EnableMouse(true);f:SetMovable(true);f:SetClampedToScreen(true)
+    windowLayer(f,true)
     local drag=CreateFrame("Frame",nil,f);drag:SetPoint("TOPLEFT",8,-4);drag:SetPoint("TOPRIGHT",-40,-4);drag:SetHeight(29);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton");drag:SetScript("OnDragStart",function() f:StartMoving() end);drag:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
     f.title=font(drag,16);f.title:SetPoint("LEFT",4,0);textColor(f.title,COL.purple)
     f.close=button(f,"X",25,25,function() f:Hide() end);f.close:SetPoint("TOPRIGHT",-7,-7);f.close.tipKey="tip_close";f.cards={}
@@ -870,7 +889,7 @@ function R.openIconAudit()
     local b,e=c.button,c.entry;local icon=e.curse and R.curseIcon(e.curse) or nativeIcon(e.key);local name=e.curse and R.curseName(e.curse) or R.L(e.label)
     b.icon:SetTexture(icon);b.label:SetText(name);b.tip=name.."\n"..R.L("iconFile")..": "..tostring(icon or "?")
   end
-  if R.options then R.options:Hide() end;if R.tasks then R.tasks:Hide() end;f:Show()
+  if R.options then R.options:Hide() end;if R.tasks then R.tasks:Hide() end;showWindow(f)
 end
 
 -- A self-contained, round minimap launcher using the game's own texture and a

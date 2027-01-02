@@ -1,7 +1,7 @@
 -- Illustrative renders of the actual default preview model, not game screenshots.
 local R={}
 function loadpart(p) assert(loadfile('RaidLock/'..p..'.lua'))('RaidLock',R) end
-loadpart('Data'); loadpart('Model'); loadpart('Core'); loadpart('Coordination'); loadpart('Readiness'); loadpart('UI')
+loadpart('Data'); loadpart('Model'); loadpart('Core'); loadpart('Coordination'); loadpart('Session'); loadpart('UI')
 R.db={};for k,v in pairs(R.defaults) do R.db[k]=v end;R.db.language='en'
 R.now=function() return 100000 end;R.demo=true;R.isLock=true
 RAID_CLASS_COLORS={WARLOCK={r=.53,g=.53,b=.93},WARRIOR={r=.78,g=.61,b=.43},ROGUE={r=1,g=.96,b=.41},PRIEST={r=1,g=1,b=1},MAGE={r=.41,g=.80,b=.94}}
@@ -35,8 +35,8 @@ f:write('<g transform="translate(50,90) scale(1.95)">')
 rect(f,0,0,270,38+shown*21,'#100d19','#47375f',1)
 txt(f,7,18,'Raid Lock',13,'#c2a0f7','start','bold')
 txt(f,216,17,'PREVIEW',11,'#69d587','end')
-btn(f,221,4,23,20,'...');btn(f,246,4,20,20,'-')
-rect(f,5,27,260,1,'#47375f')
+for _,x in ipairs({227.5,232.5,237.5}) do rect(f,x-1,13,2,2,'#c2a0f7') end
+rect(f,251,13.25,10,1.5,'#c2a0f7')
 local iconColors={'#77e4a4','#c587f6','#b58cf3','#e5bc7b'}
 local n=0
 for i,r in ipairs(rows) do
@@ -58,17 +58,25 @@ rect(f,0,0,660,500,'#100d19','#47375f',1)
 txt(f,12,23,'Raid Lock - Settings',16,'#c2a0f7','start','bold');btn(f,628,7,25,25,'X')
 txt(f,14,47,R.L('hintTitle'),11,'#9695a9')
 local selected="main"
+rect(f,8,64,174,380,'#171221')
 for i,s in ipairs(R.optionSections) do
- btn(f,14,64+(i-1)*34,162,32,R.L(s.key),'start',s.id==selected and '#69d587' or '#ebe8f1')
+ local y=68+(i-1)*34
+ if s.id==selected then rect(f,14,y,162,32,'#48306b') end
+ txt(f,24,y+20,R.L(s.key),12,s.id==selected and '#c2a0f7' or '#ebe8f1')
 end
-rect(f,186,64,460,380,'#100d19','#47375f',1)
+txt(f,24,419,R.L('sessionStats'),12,'#ebe8f1')
 txt(f,198,88,R.L('sectionMain'),15,'#c2a0f7')
 for _,s in ipairs(R.optionSections) do
  if s.id==selected then for i,k in ipairs(s.checks) do
-  local flag=R.db[k];btn(f,198,106+(i-1)*30,436,27,(flag and '[x]  ' or '[ ]  ')..R.L(k),'start',flag and '#69d587' or '#9695a9',10.7)
+  local flag=R.db[k];local y=106+(i-1)*30
+  rect(f,201,y+3,18,18,'#18131e','#8b7959',2)
+  if flag then f:write(('<path d="M205 %s l4 4 9 -10" fill="none" stroke="#efc95d" stroke-width="2.4" stroke-linecap="round"/>'):format(y+11)) end
+  txt(f,228,y+16,R.L(k),12,'#ebe8f1')
  end end
 end
-btn(f,14,453,162,27,R.L('hudCollapse'));btn(f,186,453,130,27,R.L('demo')..' [x]')
-txt(f,326,468,R.L('preview'),11,'#69d587')
+rect(f,17,456,18,18,'#18131e','#8b7959',2)
+f:write('<path d="M21 464 l4 4 9 -10" fill="none" stroke="#efc95d" stroke-width="2.4"/>')
+txt(f,44,469,R.L('demo'),12)
+txt(f,156,468,R.L('preview'),11,'#69d587')
 txt(f,646,492,R.version..' - '..R.L('beta'),10,'#9695a9','end')
 f:write('</g>');txt(f,30,718,'Illustrative icons; the client uses native spell textures.',11,'#b3aabb');f:write('</svg>');f:close()

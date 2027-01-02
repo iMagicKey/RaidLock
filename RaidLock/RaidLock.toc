@@ -1,15 +1,15 @@
 ## Interface: 16001, 16002
 ## Title: Raid Lock
-## Notes: Warlock raid coordination, readiness, summons, stones and supplies.
-## Notes-ruRU: Координация чернокнижников: готовность, саммоны, камни и запасы.
+## Notes: Warlock raid coordination, summons, stones and supplies.
+## Notes-ruRU: Координация чернокнижников: саммоны, камни и запасы.
 ## Author: iMagicKey
-## Version: 0.3.2-beta
+## Version: 0.3.3-beta
 ## SavedVariablesPerCharacter: RaidLockDB
 ## IconTexture: Interface\Icons\Spell_Shadow_SoulGem
 Data.lua
 Model.lua
 Core.lua
 Coordination.lua
-Readiness.lua
+Session.lua
 UI.lua
 Boot.lua

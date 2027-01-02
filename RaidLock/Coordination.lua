@@ -268,7 +268,7 @@ function C.sampleIncoming(now)
 end
 local function ownPlan(now)
   local e=stamp(now);e.mask,e.target=C.myHSMask,C.mySSTarget;e.ext=true
-  e.reserve=math.max(0,math.min(40,math.floor(tonumber(R.db.shardReserve) or 3)))
+  e.reserve=0 -- retired; retain neutral legacy wire field
   e.portal,e.portalCost=-1,0
   if R.portalStatus then e.portal,e.portalCost=R.portalStatus(now) end
   e.portalPlan,e.utility,e.mark=C.myPortal,C.myUtility,C.myMark
@@ -354,8 +354,8 @@ local function close(target,completed,kind)
     if later(e,s.done) and M.timeValid(e.t,now,TTL) then closeTime=math.max(closeTime,e.t) end
   end
   if not localQ(target,"D",now,closeTime,kind) or liveEntry(s,now) then return false end
-  if completed and kind~="J" and R.Ready and R.Ready.summon then
-    R.Ready.summon()
+  if completed and kind~="J" and R.Session and R.Session.summon then
+    R.Session.summon()
   end
   return true
 end
@@ -399,8 +399,8 @@ function C.hsDelivered(target)
   return localQ(target,"D",R.now(),now,"J")
 end
 
--- Exact requests, including common polite forms. Never interpret incidental
--- conversation containing "summon", and never scan secret/restricted messages.
+-- Match literal summon keywords within readable group chat, not Lua patterns.
+-- The HS compatibility path remains exact.
 local hsRequests={["hs"]=true,["hs pls"]=true,["hs please"]=true,["healthstone"]=true,["healthstone pls"]=true,["хс"]=true,["хс плиз"]=true,["нужен хс"]=true,["камень здоровья"]=true}
 local upper="АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
 local lower="абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
@@ -411,19 +411,36 @@ local function normalized(s)
   return (s:lower():gsub("[\208\209][\128-\191]",function(c) return Cyrillic[c] or c end)
     :gsub("^%s+",""):gsub("[%s!?.]+$",""):gsub("%s+"," "))
 end
--- Configurable literal phrases and optional trailing wildcard. Never run
--- user-supplied Lua patterns or match arbitrary mentions in normal chat.
-function C.summonMatch(text,config)
-  if type(text)~="string" or #text>100 then return false end
-  local norm=normalized(text)
-  if norm=="" then return false end
-  config=type(config)=="string" and #config<=512 and config or R.defaults.summonKeywords
+-- Treat Latin/Cyrillic text as words and common punctuation as separators.
+local function words(s)
+  return normalized(s):gsub("—"," "):gsub("–"," "):gsub("«"," "):gsub("»"," "):gsub("…"," ")
+    :gsub("[^%w\128-\255]+"," "):gsub("^ +",""):gsub(" +$",""):gsub(" +"," ")
+end
+local ignored={port=true,["порт"]=true,please=true,pls=true,["плиз"]=true,["пожалуйста"]=true}
+function C.migrateSummonPatterns(config)
+  if type(config)~="string" or config==R.legacySummonKeywords then return R.defaults.summonKeywords end
+  local list,seen={},{}
   for phrase in config:gmatch("[^;\n]+") do
-    local entry=normalized(phrase)
-    if entry==norm then return true end
-    if entry:sub(-2)==" *" then local prefix=entry:sub(1,-3)
-      if #prefix>0 and norm:sub(1,#prefix+1)==prefix.." " then return true end
+    local entry=words(phrase)
+    local keep,parts=true,{}
+    for token in entry:gmatch("%S+") do
+      if token=="port" or token=="порт" then keep=false
+      elseif not ignored[token] then parts[#parts+1]=token end
     end
+    entry=table.concat(parts," ")
+    if keep and entry~="" and not seen[entry] then seen[entry]=true;list[#list+1]=entry end
+  end
+  return #list>0 and table.concat(list,"; ") or R.defaults.summonKeywords
+end
+function C.summonMatch(text,config)
+  if not R.clean(text) or type(text)~="string" or #text>255 then return false end
+  local norm=words(text)
+  if norm=="" then return false end
+  norm=" "..norm.." "
+  config=R.clean(config) and type(config)=="string" and #config<=512 and config or R.defaults.summonKeywords
+  for phrase in config:gmatch("[^;\n]+") do
+    local entry=words(phrase)
+    if entry~="" and not ignored[entry] and norm:find(" "..entry.." ",1,true) then return true end
   end
   return false
 end
@@ -443,7 +460,7 @@ end
 function C.chat(text,sender)
   if not R.db or not grouped() or not isWarlock(R.me)
       or not R.clean(text) or not R.clean(sender)
-      or type(text)~="string" or #text>100 or type(sender)~="string" or #sender>100 then return false end
+      or type(text)~="string" or #text>255 or type(sender)~="string" or #sender>100 then return false end
   local norm=normalized(text)
   local kind=R.db.parseHSChat and hsRequests[norm] and "J" or R.db.parseSummonChat and C.summonMatch(norm,R.db.summonKeywords) and "Q"
   if not kind then return false end
@@ -591,7 +608,7 @@ function C.view(model,now)
     local portal,cost=localPlan.portal,localPlan.portalCost
     if R.portalStatus then portal,cost=R.portalStatus(now) end
     plans[R.me]={mask=C.myHSMask,group=C.myHSGroup,target=C.mySSTarget,t=now,actor=R.me,
-      reserve=R.db and R.db.shardReserve,portal=portal,portalCost=cost,
+      reserve=0,portal=portal,portalCost=cost,
       portalPlan=C.myPortal,utility=C.myUtility,mark=C.myMark,ext=true,noCurse=R.db and R.db.noCurseDuty==true}
   end
   v.plans=plans

@@ -15,7 +15,7 @@ R.channel=function()return "RAID" end
 local secret={}; R.clean=function(v)return v~=secret end
 R.senderID=function(sender)for id,m in pairs(members)do if sender==m.name then return id end end end
 local wire={};R.queueMessage=function(key,msg)wire[key]=msg end
-local completed=0;R.Ready={summon=function()completed=completed+1 end}
+local completed=0;R.Session={summon=function()completed=completed+1 end}
 R.auraRestricted=function()return false end
 C.init()
 local function view()return C.view(R.model,now) end
@@ -26,7 +26,7 @@ R.db.parseSummonChat=false
 check(not C.chat("123","Priest"),"chat preference enforced")
 R.db.parseSummonChat=true
 check(not C.chat(secret,"Priest"),"secret chat ignored")
-check(not C.chat("summon the boss","Priest"),"incidental chat ignored")
+check(not C.chat("summary of the boss","Priest"),"incidental chat ignored")
 check(not C.chat("123","Outsider"),"outsider ignored")
 check(C.chat(" СУММОН ПЛИЗ! ","Priest"),"cyrillic exact request")
 eq(#view().summons,1,"one chat request")
@@ -123,15 +123,20 @@ eq(#view().summons,0,"future request actually closed")
 eq(completed,2,"one more explicit completion")
 check(not C.complete(c),"future request cannot be counted twice")
 eq(completed,2,"future completion dedup")
--- Configurable exact phrases and safe prefix syntax.
+-- Configurable word-boundary patterns anywhere in the message.
 check(C.summonMatch("123 sum please",R.defaults.summonKeywords),"default 123 with words")
 check(C.summonMatch(" САММОН ПЛИЗ! ",R.defaults.summonKeywords),"RU exact phrase")
 check(not C.summonMatch("1234",R.defaults.summonKeywords),"prefix word boundary")
-check(not C.summonMatch("the boss needs summon please",R.defaults.summonKeywords),"incidental conversation ignored")
+check(C.summonMatch("can someone summon me please",R.defaults.summonKeywords),"keyword anywhere in message")
 check(C.summonMatch("777 please","777 *; special summon"),"custom prefix")
 check(C.summonMatch("special summon","777 *; special summon"),"custom exact")
 check(not C.summonMatch("123","777 *; special summon"),"custom config not additive")
 check(not C.summonMatch("all text",".*"),"Lua patterns not executed")
+for _,msg in ipairs({"anyone SUM?", "here is 123 thanks", "1, 2,  3", "need SUMON!", "можно САММОН сюда?", "«суммон» мне"}) do check(C.summonMatch(msg,R.defaults.summonKeywords),"embedded pattern: "..msg) end
+for _,msg in ipairs({"port please","порт плиз","please","pls","summary","consume","assume","1234","0123","12345","135"}) do check(not C.summonMatch(msg,R.defaults.summonKeywords),"no false trigger: "..msg) end
+eq(C.migrateSummonPatterns(R.legacySummonKeywords),R.defaults.summonKeywords,"legacy defaults upgraded")
+eq(C.migrateSummonPatterns("port; please; special summon please; 777 *"),"special summon; 777","custom keywords migrated without retired words")
+
 -- Range is local, positive and checked. A near request from another warlock
 -- is not globally discarded unless our own invited target arrives.
 C.reset();now=now+11

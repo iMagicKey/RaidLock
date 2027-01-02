@@ -5,14 +5,13 @@ local events={"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","PLAYER_REGEN_ENABLE
   "TRADE_SHOW","TRADE_PLAYER_ITEM_CHANGED","TRADE_TARGET_ITEM_CHANGED","TRADE_ACCEPT_UPDATE",
   "TRADE_CLOSED","TRADE_REQUEST_CANCEL","UI_INFO_MESSAGE","PLAYER_LOGOUT",
   "GROUP_JOINED","GROUP_LEFT","GROUP_FORMED","RAID_ROSTER_UPDATE",
-  "READY_CHECK","READY_CHECK_FINISHED","ENCOUNTER_START","ENCOUNTER_END",
   "CHAT_MSG_PARTY","CHAT_MSG_PARTY_LEADER","CHAT_MSG_RAID","CHAT_MSG_RAID_LEADER",
   "CHAT_MSG_INSTANCE_CHAT","CHAT_MSG_INSTANCE_CHAT_LEADER",
-  "UNIT_PET","PLAYER_EQUIPMENT_CHANGED","SPELLS_CHANGED","CONFIRM_SUMMON"}
+  "SPELLS_CHANGED","CONFIRM_SUMMON"}
 local function setup()
   R.initDB()
   local _,class=R.safe(UnitClass,"player");R.isLock=class=="WARLOCK"
-  R.Coord.init();R.Ready.init();R.visibilityContext()
+  R.Coord.init();R.Session.init();R.visibilityContext()
   if C_ChatInfo then
     local result=R.safe(C_ChatInfo.RegisterAddonMessagePrefix,R.prefix)
     R.registered=result==0 or result==1 or R.safe(C_ChatInfo.IsAddonMessagePrefixRegistered,R.prefix)==true
@@ -38,12 +37,11 @@ local function setup()
     elseif cmd=="toggle" then R.toggleHUD()
     elseif cmd=="auto" then R.manualHUD=nil;R.render();R.refreshOptions()
     elseif cmd=="tasks" then R.openTasks()
-    elseif cmd=="ready" then R.Ready.startCheck(30,true);R.openTasks("ready");R.render()
     elseif cmd=="icons" then R.openIconAudit()
-    elseif cmd=="stats" then R.openTasks("ready")
+    elseif cmd=="stats" then R.openTasks("stats")
     elseif cmd=="sync" then R.resync();R.render()
     elseif cmd=="demo" then
-      if arg=="ready" then R.demo=true;R.demoReady=not R.demoReady else R.demo=not R.demo;R.demoReady=false end
+      if R.isLock then R.demo=not R.demo end
       R.render();R.refreshOptions()
     elseif cmd=="debug" then R.debug()
     elseif cmd=="reset" then R.resetHUD()
@@ -75,21 +73,11 @@ f:SetScript("OnEvent",function(self,event,...)
       end)
     end
     R.render()
-  elseif event=="READY_CHECK" then
-    local _,duration=...
-    R.Ready.startCheck(duration);R.resync();R.render()
-  elseif event=="READY_CHECK_FINISHED" then R.Ready.finishCheck();R.render()
-  elseif event=="ENCOUNTER_START" then R.Ready.finishCheck(true);R.render()
-  elseif event=="ENCOUNTER_END" then
-    local _,_,_,_,success=...
-    R.Ready.encounterEnd(success);R.scheduleSample(.5);R.render()
   elseif event=="CHAT_MSG_PARTY" or event=="CHAT_MSG_PARTY_LEADER" or event=="CHAT_MSG_RAID" or event=="CHAT_MSG_RAID_LEADER" or event=="CHAT_MSG_INSTANCE_CHAT" or event=="CHAT_MSG_INSTANCE_CHAT_LEADER" then
     local msg,sender=...
     if R.Coord.chat(msg,sender) then R.render() end
   elseif event=="CONFIRM_SUMMON" then R.Coord.sampleIncoming(R.now());R.render()
   elseif event=="SPELLS_CHANGED" then R.portalCache=nil;R.Coord.resync(true);R.render()
-  elseif event=="UNIT_PET" or event=="PLAYER_EQUIPMENT_CHANGED" then
-    R.Ready.personalCache=nil;R.render()
   elseif event=="PLAYER_REGEN_ENABLED" then
     R.refreshRoster();R.resync();R.scheduleSample(.25);R.render()
   elseif event=="PLAYER_REGEN_DISABLED" then R.render()

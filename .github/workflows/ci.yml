@@ -13,7 +13,7 @@ jobs:
       - run: |
           lua5.4 tests/test.lua
           lua5.4 tests/coordination.lua
-          lua5.4 tests/readiness.lua
+          lua5.4 tests/session.lua
           lua5.4 tests/beta03.lua
       - run: python3 tools/package.py
       - uses: actions/upload-artifact@v4

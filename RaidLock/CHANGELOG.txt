@@ -1,3 +1,12 @@
+0.3.3-beta — 2027-01-02
+- Approved clean HUD header: no divider, borders or hover highlight; three graphic dots and geometric plus/minus. The lower-right resize handle displays three diagonal strokes only on hover or during resizing.
+- Composite independent windows and raise dialogs on explicit open to prevent interleaving with other add-ons such as Nemesis. Periodic refresh does not steal focus.
+- Settings now use native checkboxes and borderless navigation in six categories. Remove the redundant HUD fold/show and icon-check buttons; retain the HUD/minimap controls and diagnostic /rl icons.
+- Main HUD is warlock-only. Background permitted owner-data sharing is still available for other classes.
+- Remove raid-readiness checks, wipe triggers, shard budgets, preparation reminders and required-curse checklist. Retain independent local session statistics and /rl stats; preserve compatible wire fields.
+- Match configurable summon keywords or phrases anywhere in readable party/raid chat, using literal word boundaries, case-insensitive EN/RU and punctuation handling. Accept 123 and spaced digits; remove port and courtesy-only default patterns and migrate prior profiles.
+- 935 local automated Lua checks passed. Live Forever 1.60.1/1.60.2 visual, overlap, API and multiplayer verification remains pending.
+
 0.3.2-beta — 2027-01-02
 - Persist the actual user-selected HUD width and height, including across section changes, combat, folding and UI reloads. A reset restores compact auto-fit; migrate previously customized row limits.
 - Simplify the HUD header to a ... context menu (Settings, Lock/Unlock position) and +/- to fold. Use the native context menu when available and a compact fallback otherwise.

@@ -111,7 +111,7 @@ local function resetGroup()
     local pending=R.coordRestoreAllowed~=false and R.Coord.resume or nil
     R.Coord.reset();R.Coord.resume=pending
   end
-  if R.Ready then R.Ready.reset() end
+  if R.Session then R.Session.reset() end
   R.portalCache=nil;R.rosterPending=true
 end
 function R.visibilityContext()
@@ -163,7 +163,7 @@ function R.initDB()
   end
   if R.db.schema~=4 then
     R.db.hudCollapsed=false;R.db.missingExpanded=false;R.db.ssExpanded=false;R.db.ssCDExpanded=false;R.db.stockExpanded=false;R.db.curseExpanded=false;R.db.summonExpanded=false
-    R.db.showSSCD=true;R.db.showHSAssignments=false;R.db.parseHSChat=false;R.db.compactCombat=false;R.db.readyExpand=false;R.db.showMyTasks=false;R.db.stockHS=false;R.db.stockSS=false
+    R.db.showSSCD=true;R.db.showHSAssignments=false;R.db.parseHSChat=false;R.db.compactCombat=false;R.db.showMyTasks=false;R.db.stockHS=false;R.db.stockSS=false
     R.db.schema=4
   end
   -- Version 0.3.1 stored a row limit, not the actual height. Adopt a
@@ -193,10 +193,11 @@ function R.initDB()
     R.db.coordResume.portal=false;R.db.coordResume.utility="none";R.db.coordResume.mark=0
   end
   if #R.db.summonKeywords>512 or not R.db.summonKeywords:find("[^%s;]") then R.db.summonKeywords=R.defaults.summonKeywords end
-  if R.db.shardReserve~=R.db.shardReserve then R.db.shardReserve=R.defaults.shardReserve end
-  R.db.shardReserve=math.floor(math.max(0,math.min(40,R.db.shardReserve)))
-  if not ({any=true,none=true,imp=true,voidwalker=true,sayaad=true,felhunter=true,felguard=true})[R.db.expectPet] then R.db.expectPet=R.defaults.expectPet end
-  if not ({none=true,firestone=true,spellstone=true})[R.db.expectImbue] then R.db.expectImbue=R.defaults.expectImbue end
+  if R.db.summonPatternVersion~=2 and R.Coord and R.Coord.migrateSummonPatterns then
+    R.db.summonKeywords=R.Coord.migrateSummonPatterns(R.db.summonKeywords);R.db.summonPatternVersion=2
+  end
+  -- Retired UI features; no old profile can re-enable them.
+  for _,k in ipairs({"showNonWarlock","showReadiness","readyExpand","afterWipe","showBudget","shardReserve","showPet","expectPet","expectSacrifice","expectImbue","showSessionStats","requireElements","requireRecklessness","requireWeakness","requireTongues","requireExhaustion"}) do R.db[k]=nil end
   if R.db.minimapAngle~=R.db.minimapAngle or math.abs(R.db.minimapAngle)>36000 then R.db.minimapAngle=R.defaults.minimapAngle end
   R.db.minimapAngle=R.db.minimapAngle%360
   if not R.curseByID[R.db.curse] then R.db.curse="none" end
@@ -444,7 +445,7 @@ function R.sample(force)
   local now=R.now()
   local bag=R.readSupplies(R.isLock)
   R.lastSupplies=bag
-  if R.Ready and R.isLock then R.Ready.sample(bag) end
+  if R.Session and R.isLock then R.Session.sample(bag) end
   R.learnItemSpells(bag)
   local s={t=now,hs=bag.hs,ss=R.isLock and bag.ss or -1,
     shards=R.isLock and bag.shards or -1,hcd=R.cooldown(R.HS,bag,"hs",now),
@@ -459,7 +460,7 @@ function R.sample(force)
 end
 function R.castSucceeded(unit,spell,castGUID)
   if not R.clean(unit) or unit~="player" or not R.clean(spell) or type(spell)~="number" then return end
-  if R.Ready and R.isLock then R.Ready.spell(spell,castGUID) end
+  if R.Session and R.isLock then R.Session.spell(spell,castGUID) end
   if R.isLock and (spell==437169 or spell==437311) then
     R.portalCache=nil
     if C_Timer and C_Timer.After and R.Coord then C_Timer.After(.3,function() R.portalCache=nil;R.Coord.resync(true) end) end
@@ -579,7 +580,7 @@ function R.tradeResult(message)
     if R.isLock and tr.target and (tr.offered or tr.acceptedOffered) and (not tr.closed or now-(tr.closedAt or 0)<=5) then
       if M.trade(R.model,R.me,tr.target,now,now) then
         R.db.receipts[tr.target]=now; R.stats.trades=R.stats.trades+1
-        if R.Ready then R.Ready.trade() end
+        if R.Session then R.Session.trade() end
         if R.Coord then R.Coord.hsDelivered(tr.target) end
         R.queueMessage("g:"..tr.target,M.encodeTrade(tr.target,now))
       end

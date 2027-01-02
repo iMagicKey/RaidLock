@@ -16,7 +16,7 @@ end
 local clients={}
 local function client(i,roster)
   local R={}
-  for _,f in ipairs({"Data","Model","Coordination","Readiness"}) do assert(loadfile("RaidLock/"..f..".lua"))("RaidLock",R) end
+  for _,f in ipairs({"Data","Model","Coordination","Session"}) do assert(loadfile("RaidLock/"..f..".lua"))("RaidLock",R) end
   R.me=id(i);R.isLock=i<=4;R.db={};for k,v in pairs(R.defaults)do R.db[k]=v end
   R.model=R.Model.new();R.Model.setRoster(R.model,roster or makeRoster())
   R.now=function()return now end;R.channel=function()return "RAID" end;R.groupMode=function()return "raid" end
@@ -27,7 +27,7 @@ local function client(i,roster)
   R.senderID=function(sender)for guid,m in pairs(R.model.members)do if sender==m.name then return guid end end end
   R.queue={};R.queueMessage=function(key,msg) R.queue[key]=msg end
   R.portalStatus=function()return 0,5 end
-  R.Coord.init();R.Ready.init()
+  R.Coord.init();R.Session.init()
   function R.fill()
     for guid,m in pairs(R.model.members) do
       local lock=m.class=="WARLOCK";local i=tonumber(guid:sub(-8),16)
@@ -38,7 +38,6 @@ local function client(i,roster)
     end
   end
   function R.view() return R.Coord.view(R.model,now) end
-  function R.ready() return R.Ready.view(R.model,now,R.view()) end
   R.secret=secret
   return R
 end
@@ -51,7 +50,6 @@ end
 for i=1,4 do clients[i]=client(i);clients[i].fill() end
 local A,B,C,D=table.unpack(clients)
 for i,r in ipairs(clients) do
-  r.db.shardReserve=i
   check(r.Coord.toggleHSGroup(i*2-1),"first subgroup")
   check(r.Coord.toggleHSGroup(i*2),"second subgroup")
   eq(#r.Coord.groups(r.Coord.myHSMask),2,"two subgroups per lock")
@@ -93,19 +91,9 @@ local p=A.view().ssPlans[1]
 eq(p.status,"missing","planned aura absent")
 eq(p.cd,now+900,"assigned caster cooldown")
 check(p.backup and p.backup.id~=A.me,"fresh alternate caster with ready stone")
-local ready=A.ready()
-eq(ready.budget.ssBlocked,1,"planned SS blocked even with prepared SS item")
-check(ready.budget.personalNeeded>ready.budget.personalAvailable,"personal deficit despite abundant group shards")
-eq(ready.budget.perLock[B.me].reserve,2,"peer reserve reported")
-check(ready.budget.short==0,"group stock alone masks personal shortage")
+eq(A.view().plans[B.me].reserve,0,"neutral retired reserve wire field")
 A.Model.aura(A.model,id(7),now+900,B.me,now,now,true)
 eq(A.view().ssPlans[1].status,"other","different caster covers planned target")
-eq(A.ready().budget.ssBlocked,0,"covered SS does not create blocked task")
-local found=false;for _,r in ipairs(A.ready().issues) do if r.key=="readyRequiredCurse" and r.detail=="Elements" then found=true end end
-check(found,"required Elements absent even when other curses assigned")
-A.db.requireElements=false
-found=false;for _,r in ipairs(A.ready().issues) do if r.key=="readyRequiredCurse" then found=true end end
-check(not found,"local required curse checklist configurable")
 -- Portal and utility declarations, explicit no-curse duty.
 check(B.Coord.togglePortal(),"portal provider declaration")
 check(B.Coord.cycleUtility(),"optional utility duty")
@@ -117,10 +105,6 @@ for _,v in ipairs(A.view().utilities) do if v.id==B.me then util=v end end
 check(portal and portal.assigned and portal.cost==5,"portal provider cost synced")
 check(util and util.utility=="imp" and util.mark==1,"utility declaration sync")
 check(A.view().plans[B.me].noCurse,"explicit no duty synced")
-eq(A.ready().budget.perLock[B.me].portal,0,"retired portal provider excluded from current UI budget")
-A.db.showPortal=true -- exercise the retained legacy compatibility path explicitly
-eq(A.ready().budget.perLock[B.me].portal,5,"legacy conservative portal reagent estimate")
-A.db.showPortal=false
 -- Request and invitation remain declarations, target's report separate.
 check(A.Coord.request(id(10)),"summon request")
 check(A.Coord.claim(id(10)),"summon claim")

@@ -2,7 +2,7 @@
 local R={}; local n=0
 local function check(v,label) n=n+1; if not v then error("FAIL "..label,2) end end
 local function eq(a,b,label) check(a==b,label.." expected "..tostring(b).." got "..tostring(a)) end
-for _,file in ipairs({"Data.lua","Model.lua","Core.lua","Coordination.lua","Readiness.lua","UI.lua"}) do assert(loadfile("RaidLock/"..file))("RaidLock",R) end
+for _,file in ipairs({"Data.lua","Model.lua","Core.lua","Coordination.lua","Session.lua","UI.lua"}) do assert(loadfile("RaidLock/"..file))("RaidLock",R) end
 local M=R.Model
 local a,b,c="Player-1-00000001","Player-1-00000002","Player-1-00000003"
 local now=100000
@@ -91,7 +91,7 @@ R.initDB()
 eq(R.db.hidden,nil,"old persistent hidden state removed");eq(R.db.showRaid,false,"legacy group rule migrated to raids")
 eq(R.db.showParty,false,"legacy party rule preserved");eq(R.db.curse,"elements","old assignment preserved");eq(R.db.schema,4,"new settings schema")
 local oldDB=RaidLockDB;RaidLockDB={schema=4,hudRows=9,showUnknown=true,showPortal=true,showUtility=true,coordResume={portal=true,utility="imp",mark=1}};R.initDB();eq(R.db.hudHeight,227,"legacy custom row limit migrated into fixed height");eq(R.db.showUnknown,nil,"old unknown-name preference removed");check(not R.db.showPortal and not R.db.showUtility,"retired feature flags off");check(not R.db.coordResume.portal and R.db.coordResume.utility=="none","old portal and utility declaration removed on load");RaidLockDB={};R.initDB();eq(R.db.showSolo,false,"fresh profile solo hidden");eq(R.db.showParty,true,"fresh party shown");eq(R.db.showRaid,true,"fresh raid shown");eq(R.db.hudCollapsed,false,"fresh HUD unfolded");eq(R.db.showSummons,true,"queue shown by default");eq(R.db.hudHeight,0,"fresh profile auto-fit height");R.db.summonExpanded=true;R.initDB();eq(R.db.summonExpanded,true,"schema 4 preferences survive reload");RaidLockDB=oldDB;R.initDB()
-R.db.hidden=true;R.initDB();eq(R.db.hidden,nil,"hidden state never persists across reload");R.db.showParty=true;R.db.showRaid=true;R.Coord.init();R.Ready.init()
+R.db.hidden=true;R.initDB();eq(R.db.hidden,nil,"hidden state never persists across reload");R.db.showParty=true;R.db.showRaid=true;R.Coord.init();R.Session.init()
 check(R.refreshRoster(),"roster refresh");eq(R.me,a,"player id");eq(R.senderID("Lock B-Test"),b,"full sender mapping")
 eq(R.groupMode(),"party","party visibility mode")
 IsInRaid=function()return true end;eq(R.groupMode(),"raid","raid visibility mode")
@@ -124,8 +124,8 @@ eq(R.stats.received,extBefore,"extension rejects wrong channel")
 check(R.Coord.chat("123","Healer-Test"),"local chat request via current group")
 eq(#R.Coord.view(R.model,now).summons,1,"summon request added")
 check(R.Coord.claim(c),"claim local task");check(R.Coord.complete(c),"complete local task")
-eq(R.Ready.stats.summons,1,"completion stat tool integration")
-eq(R.Ready.stats.hs,1,"verified trade stat integration")
+eq(R.Session.stats.summons,1,"completion stat tool integration")
+eq(R.Session.stats.hs,1,"verified trade stat integration")
 R.registered=true;R.queueMessage("hello",M.hello());chatlock=true;R.flush();eq(#sent,0,"no forbidden message")
 chatlock=false;R.flush();eq(#sent,1,"queued message transmitted after unlock")
 local old=R.db.language;R.db.language="ru";eq(R.L("unknown"),"Нет данных","ru localization");R.db.language="en";eq(R.L("unknown"),"Unknown","en localization");R.db.language=old
@@ -202,7 +202,7 @@ for key in pairs(R.iconDefs) do check(R.validIcon(R.icon(key)),"native or path f
 check(not R.validIcon(134400) and not R.validIcon(0) and not R.validIcon("broken") and not R.validIcon(math.huge),"invalid icons rejected")
 R.demo=false
 -- Validate defaults are translated in both languages.
-for _,loc in pairs(R.locales) do for _,k in ipairs({"showMissing","showReady","showHSCD","showSS","showSSCD","showStock","stockShards","stockHS","stockSS","showCurses","showNonWarlock","share","locked","hide","settings","preview"}) do
+for _,loc in pairs(R.locales) do for _,k in ipairs({"showMissing","showReady","showHSCD","showSS","showSSCD","showStock","stockShards","stockHS","stockSS","showCurses","share","locked","hide","settings","preview"}) do
   check(type(loc[k])=="string" and loc[k]~="","localized "..k)
 end end
 print("Raid Lock: "..n.." mock checks passed")
@@ -214,6 +214,18 @@ local function widget()
   setmetatable(w,{__index=function(_,k)return Methods[k] or function() end end})
   return w
 end
+function Methods:SetFrameStrata(v) self.strata=v end
+function Methods:SetFlattensRenderLayers(v) self.flatten=v end
+function Methods:SetToplevel(v) self.toplevel=v end
+function Methods:Raise() self.raised=(rawget(self,"raised") or 0)+1 end
+function Methods:EnableMouse(v) self.mouseEnabled=v end
+function Methods:SetChecked(v) self.checked=not not v end
+function Methods:GetChecked() return self.checked end
+function Methods:SetHitRectInsets(...) self.insets={...} end
+function Methods:CreateLine()return widget()end
+function Methods:SetStartPoint(_,_,x,y) self.start={x,y} end
+function Methods:SetEndPoint(_,_,x,y) self.finish={x,y} end
+function Methods:SetThickness(v) self.thickness=v end
 function Methods:SetSize(w,h) self.w,self.h=w,h end
 function Methods:SetHeight(h) self.h=h end
 function Methods:SetWidth(w) self.w=w end
@@ -222,6 +234,9 @@ function Methods:GetHeight() return self.h end
 function Methods:GetWidth() return self.w end
 function Methods:GetCenter() return 100,100 end
 function Methods:SetTexture(t) self.texture=t end
+function Methods:SetColorTexture(...) self.colorTexture={...} end
+function Methods:SetBackdrop(v) self.backdrop=v end
+function Methods:SetPoint(...) self.anchor={...} end
 function Methods:SetTexCoord(a,b,c,d) self.tex={a,b,c,d} end
 function Methods:SetEnabled(v) self.enabled=v end
 function Methods:IsEnabled() return self.enabled~=false end
@@ -239,23 +254,37 @@ function Methods:GetVerticalScroll()return self.scroll end
 function Methods:SetVerticalScroll(x)self.scroll=x end
 function Methods:RegisterEvent(event)self.events=self.events or {};self.events[event]=true end
 function Methods:UnregisterEvent(event)self.events[event]=nil end
-CreateFrame=function(_,name) local f=widget();lastFrame=f; if name then frames[name]=f end;return f end
+CreateFrame=function(kind,name,parent,template) local f=widget();f.kind=kind;f.parent=parent;f.template=template;lastFrame=f; if name then frames[name]=f end;return f end
 UIParent=widget(); Minimap=widget(); Minimap:SetSize(140,140); GetCursorPosition=function()return 170,100 end; UISpecialFrames={}; STANDARD_TEXT_FONT="font"
 RAID_CLASS_COLORS={WARLOCK={r=.7,g=.5,b=1}}
 C_Timer.NewTicker=function()end
 C_ChatInfo.RegisterAddonMessagePrefix=function()return 0 end
 SlashCmdList={};tinsert=table.insert
 R.createHUD();R.render()
-check(R.hud:IsShown(),"lock HUD visible")
-R.toggleOptions();check(R.options:IsShown(),"options visible")
-local before=R.db.showMissing;R.options.checks.showMissing.scripts.OnClick()
-eq(R.db.showMissing,not before,"real toggle callback");R.options.checks.showMissing.scripts.OnClick()
+check(R.hud:IsShown(),"lock HUD visible");eq(R.hud.flatten,true,"HUD renders as one layer");eq(R.hud.strata,"MEDIUM","HUD stays below dialogs")
+check(not rawget(R.hud,"line"),"HUD has no header divider")
+for _,b in ipairs({R.hud.gear,R.hud.collapseBtn}) do
+  check(not rawget(b,"template") and not rawget(b,"backdrop") and not rawget(b,"label"),"header control uses only graphic art")
+  check(b.mouseEnabled and b.w>=20 and b.h>=20,"graphic control retains its click target")
+end
+eq(#R.hud.gear.dots,3,"three graphic menu dots")
+for i,mark in ipairs(R.hud.gear.dots) do
+  eq(mark.w,2,"dot width");eq(mark.h,2,"dot height");eq(mark.anchor[4],(i-2)*5,"even horizontal spacing")
+  local color=mark.colorTexture;R.hud.gear.scripts.OnEnter(R.hud.gear);R.hud.gear.scripts.OnLeave(R.hud.gear)
+  eq(mark.colorTexture,color,"hover does not restyle graphic menu")
+end
+check(R.hud.collapseBtn.horizontal:IsShown() and not R.hud.collapseBtn.vertical:IsShown(),"expanded graphic is minus")
+R.toggleOptions();check(R.options:IsShown(),"options visible");eq(R.options.flatten,true,"settings composited");eq(R.options.toplevel,true,"settings native focus");eq(R.options.raised,1,"explicit settings open raises")
+check(not rawget(R.options,"toggle"),"no show/fold control in settings")
+eq(R.options.preview.anchor[2],14,"preview fills former settings button space")
+local before=R.db.showMissing;eq(R.options.checks.showMissing.kind,"CheckButton","native checkbox");eq(R.options.checks.showMissing.template,"UICheckButtonTemplate","game checkbox template");eq(R.options.checks.showMissing:GetChecked(),before,"checked state reflects database");R.options.checks.showMissing.scripts.OnClick()
+eq(R.db.showMissing,not before,"real toggle callback");eq(R.options.checks.showMissing:GetChecked(),not before,"checkbox reflects changed setting");R.options.checks.showMissing.scripts.OnClick()
 R.selectCurse("recklessness");eq(R.db.curse,"recklessness","real selection callback")
 R.options.preview.scripts.OnClick();check(R.demo,"preview callback enabled")
 R.options.preview.scripts.OnClick();check(not R.demo,"preview callback disabled")
 R.options.close.scripts.OnClick();check(not R.options:IsShown(),"options close callback")
 R.openOptions("curses");eq(R.options.selected,"curses","direct category selection")
-eq(#R.optionSections,7,"seven categorized settings sections")
+eq(#R.optionSections,6,"six categorized settings sections");check(not rawget(R.options.pages,"ready"),"preparation settings removed");check(not rawget(R.options,"audit"),"no icon audit button");check(not rawget(R.options.checks,"showNonWarlock"),"no other class HUD setting");check(rawget(R.options.tabs.main,"fill"),"quiet category uses borderless texture")
 eq(R.optionSections[1].id,"main","general settings first")
 local displayKeys={showMissing=true,showSS=true,showSSCD=true,showStock=true,showCurses=true,showSummons=true}
 for _,k in ipairs(R.optionSections[1].checks) do check(displayKeys[k],"general contains HUD visibility control "..k);displayKeys[k]=nil end
@@ -278,9 +307,11 @@ check(R.demo and R.hud:IsShown(),"closing settings keeps preview visible")
 R.demo=false;R.render()
 R.createMinimap();local mini=R.minimap;check(mini and mini:IsShown(),"minimap button independent")
 R.hud.collapseBtn.scripts.OnClick();check(R.hud:IsShown() and R.db.hudCollapsed and not R.hud.scroll:IsShown(),"fold keeps one strip");check(mini:IsShown(),"minimap remains visible")
+check(R.hud.collapseBtn.horizontal:IsShown() and R.hud.collapseBtn.vertical:IsShown(),"folded graphic is plus")
 local _,epochBefore=R.visibilityContext();R.refreshRoster();R.render()
 check(R.db.hudCollapsed and R.hud:IsShown(),"ordinary roster update keeps folded strip")
 mini.scripts.OnClick(mini,"LeftButton");check(not R.db.hudCollapsed and R.hud.scroll:IsShown(),"left click unfolds HUD")
+check(not R.hud.collapseBtn.vertical:IsShown(),"minimap unfold restores minus")
 mini.scripts.OnClick(mini,"RightButton");check(R.options:IsShown(),"right click opens settings")
 R.options.close.scripts.OnClick();check(R.hud:IsShown(),"closing settings keeps live HUD")
 R.manualHUD=nil;R.db.showParty=false;R.render();check(not R.hud:IsShown(),"party auto rule")
@@ -332,47 +363,52 @@ R.hud.gear.scripts.OnClick();nativeEntries[2].action();eq(R.db.locked,locked,"me
 if not R.db.locked then R.hud.header.scripts.OnDragStart();check(R.hud.moving,"unlocked header moves");R.hud.header.scripts.OnDragStop();check(not R.hud.moving,"drag ends normally") end
 R.hud.header.scripts.OnClick(R.hud.header,"RightButton");nativeEntries[1].action();check(R.options:IsShown(),"header right-click menu opens settings")
 R.options.close.scripts.OnClick();MenuUtil=nil
-R.setHUDCollapsed(true);R.hud.gear.scripts.OnClick();check(R.hudMenu:IsShown(),"fallback menu works while folded")
+R.setHUDCollapsed(true);R.hud.gear.scripts.OnClick();check(R.hudMenu:IsShown(),"fallback menu works while folded");eq(R.hudMenu.parent,UIParent,"menu independent of HUD flattened layer");eq(R.hudMenu.flatten,true,"fallback menu also flattened")
 R.render();check(R.hudMenu:IsShown(),"timer refresh does not dismiss folded menu")
 R.hudMenu.items[2].scripts.OnClick();eq(R.db.locked,not locked,"fallback menu toggles position lock")
 R.hud.gear.scripts.OnClick();R.hudMenu.items[2].scripts.OnClick();eq(R.db.locked,locked,"fallback unlocks")
 R.setHUDCollapsed(false)
+local grip=R.hud.grip
+eq(#grip.marks,3,"three native diagonal strokes");eq(grip.w,18,"invisible grip target remains generous");eq(grip.mouseEnabled,true,"hidden artwork does not disable mouse")
+for _,mark in ipairs(grip.marks) do check(not mark:IsShown(),"resize marks initially invisible");eq(mark.finish[1]-mark.start[1],mark.finish[2]-mark.start[2],"45 degree stroke");eq(mark.thickness,1.2,"thin stroke") end
+grip.scripts.OnEnter(grip);for _,mark in ipairs(grip.marks) do check(mark:IsShown(),"hover shows every mark") end
+grip.scripts.OnLeave(grip);for _,mark in ipairs(grip.marks) do check(not mark:IsShown(),"leave hides every mark") end
+grip.scripts.OnMouseDown(grip,"RightButton");check(not R.hud.resizing,"right click does not resize")
+grip.scripts.OnEnter(grip)
 R.hud.grip.scripts.OnMouseDown(R.hud.grip,"LeftButton");R.hud:SetSize(350,247);R.render();eq(R.hud.h,247,"timer refresh during resize does not change height")
-R.hud.grip.scripts.OnMouseUp();eq(R.db.hudWidth,350,"resize persists width");eq(R.db.hudHeight,247,"resize persists exact pixel height");eq(R.hud.h,247,"actual frame height exact even with few rows")
+grip.scripts.OnLeave(grip);for _,mark in ipairs(grip.marks) do check(mark:IsShown(),"drag keeps marks visible") end;grip.scripts.OnMouseUp(grip,"RightButton");check(R.hud.resizing,"right release does not end left drag");grip.scripts.OnMouseUp(grip,"LeftButton");for _,mark in ipairs(grip.marks) do check(not mark:IsShown(),"release outside hides marks") end;eq(R.db.hudWidth,350,"resize persists width");eq(R.db.hudHeight,247,"resize persists exact pixel height");eq(R.hud.h,247,"actual frame height exact even with few rows")
 R.db.missingExpanded=true;R.render();eq(R.hud.h,247,"expanding section preserves fixed height");R.db.missingExpanded=false;R.render();eq(R.hud.h,247,"collapsing section preserves fixed height")
-R.setHUDCollapsed(true);eq(R.hud.h,29,"fold is only header");eq(R.db.hudHeight,247,"fold does not overwrite stored height");R.setHUDCollapsed(false);eq(R.hud.h,247,"unfold restores exact height")
+grip.scripts.OnEnter(grip);R.setHUDCollapsed(true);for _,mark in ipairs(grip.marks) do check(not mark:IsShown(),"fold hides grip artwork") end;eq(R.hud.h,29,"fold is only header");eq(R.db.hudHeight,247,"fold does not overwrite stored height");R.setHUDCollapsed(false);eq(R.hud.h,247,"unfold restores exact height")
 restrict=true;R.render();eq(R.hud.h,247,"combat preserves resized height");restrict=false;R.initDB();R.render();eq(R.hud.h,247,"database reload preserves exact height")
-R.hud.grip.scripts.OnMouseDown(R.hud.grip,"LeftButton");R.hud:SetSize(370,232);R.hud.scripts.OnHide(R.hud);eq(R.db.hudHeight,232,"hiding mid-resize preserves size");check(not R.hud.resizing,"hiding mid-resize clears drag guard");R.render();eq(R.hud.h,232,"show restores saved height")
+R.hud.grip.scripts.OnMouseDown(R.hud.grip,"LeftButton");R.hud:SetSize(370,232);R.hud.scripts.OnHide(R.hud);eq(R.db.hudHeight,232,"hiding mid-resize preserves size");check(not R.hud.resizing,"hiding mid-resize clears drag guard");for _,mark in ipairs(grip.marks) do check(not mark:IsShown(),"HUD hide clears grip artwork") end;R.render();eq(R.hud.h,232,"show restores saved height")
 R.resetHUD();eq(R.db.hudHeight,0,"reset restores compact automatic height")
-for _,k in ipairs({"budgetHS","budgetSummons","budgetSS","budgetGroupReserve","useAutoVisibility","tip_useAutoVisibility"}) do
+for _,k in ipairs({"sessionStats","statsGained","statsSpent","useAutoVisibility","tip_useAutoVisibility"}) do
   check(R.locales.en[k] and R.locales.ru[k],"new control localized "..k)
 end
 R.hideHUD();R.options.autoVisibility.scripts.OnClick()
 check(R.manualHUD==nil and R.hud:IsShown(),"return to automatic via settings")
-R.openIconAudit();check(R.iconAudit:IsShown(),"icon inspection gallery opens")
+R.openIconAudit();check(R.iconAudit:IsShown(),"icon inspection gallery opens");eq(R.iconAudit.flatten,true,"diagnostic dialog flattened");eq(R.iconAudit.toplevel,true,"diagnostic dialog raises on interaction")
 for _,card in ipairs(R.iconAudit.cards) do
   local icon=card.button.icon;check(icon.w==icon.h and icon.w>=40,"gallery icon square")
   check(R.validIcon(icon.texture),"gallery native texture")
   check(icon.tex and icon.tex[1]>=0 and icon.tex[2]<=1 and icon.tex[3]==icon.tex[1] and icon.tex[4]==icon.tex[2],"symmetric native crop")
 end
 R.iconAudit.close.scripts.OnClick()
-R.openTasks("summons");check(R.tasks:IsShown(),"task window opens")
+R.openTasks("summons");check(R.tasks:IsShown(),"task window opens");eq(R.tasks.flatten,true,"task window flattened");eq(R.tasks.toplevel,true,"task window native focus");local taskRaise=R.tasks.raised;R.render();eq(R.tasks.raised,taskRaise,"periodic refresh does not steal focus")
 R.openOptions();check(R.options:IsShown() and not R.tasks:IsShown(),"options replaces task dialog")
 R.openIconAudit();check(R.iconAudit:IsShown() and not R.options:IsShown(),"icon audit replaces options dialog")
 R.openTasks("summons");check(R.tasks:IsShown() and not R.iconAudit:IsShown(),"tasks replaces icon audit dialog")
 
 eq(R.tasks.selected,"summons","queue task tab")
 R.openTasks("assignments");eq(R.tasks.selected,"assignments","assignments tab")
-R.openTasks("ready");eq(R.tasks.selected,"ready","readiness tab")
+R.openTasks("stats");eq(R.tasks.selected,"stats","session stats tab");check(not rawget(R.tasks.pages,"ready"),"no readiness tab");check(not rawget(R.tasks,"scanReady"),"no preparation scan button")
 R.tasks.close.scripts.OnClick()
 assert(loadfile("RaidLock/Boot.lua"))("RaidLock",R)
 local boot=lastFrame;boot.scripts.OnEvent(boot,"ADDON_LOADED","RaidLock")
 check(boot.events.CHAT_MSG_ADDON,"boot registered sync")
-check(boot.events.READY_CHECK and boot.events.ENCOUNTER_END and boot.events.GROUP_JOINED and boot.events.CHAT_MSG_RAID,"new events registered")
-boot.scripts.OnEvent(boot,"READY_CHECK","Raider",30);check(R.Ready.isActive(now),"real ready check event opens readiness")
-boot.scripts.OnEvent(boot,"READY_CHECK_FINISHED");check(not R.Ready.isActive(now),"ready check finishes")
-boot.scripts.OnEvent(boot,"ENCOUNTER_END",1,"Boss",1,3,0);check(R.Ready.isActive(now),"failed encounter triggers preparation")
-boot.scripts.OnEvent(boot,"ENCOUNTER_START");check(not R.Ready.isActive(now),"new encounter ends preparation")
+check(boot.events.GROUP_JOINED and boot.events.CHAT_MSG_RAID,"coordination events registered")
+for _,event in ipairs({"READY_CHECK","READY_CHECK_FINISHED","ENCOUNTER_START","ENCOUNTER_END","UNIT_PET","PLAYER_EQUIPMENT_CHANGED"}) do check(not boot.events[event],"retired raid prep event "..event) end
+check(R.Session.startCheck==nil,"no readiness runtime")
 boot.scripts.OnEvent(boot,"CHAT_MSG_PARTY","123","Healer-Test");eq(#R.Coord.view(R.model,now).summons,1,"boot readable group chat request")
 check(not boot.events.CHAT_MSG_WHISPER,"summon chat restricted to group channels")
 R.db.summonExpanded=false;local activeRows=R.makeRows(R.model,now);eq(header(activeRows,"summonExpanded").right,"1","live queue counter in main HUD")
@@ -409,9 +445,7 @@ check(not rawget(f.pages,"utility") and not rawget(f,"portalBtn") and not rawget
 R.openTasks("assignments")
 check(rawget(f,"groupButtons")==nil,"HS assignments absent from task UI")
 R.openOptions("curses")
-local beforeReq=R.db.requireElements
-R.options.requireButtons.elements.scripts.OnClick()
-eq(R.db.requireElements,not beforeReq,"required curse selector wired")
+check(not rawget(R.options,"requireButtons"),"required curse preparation checklist removed")
 R.options.checks.noCurseDuty.scripts.OnClick()
 check(R.db.noCurseDuty and R.db.curse=="none","explicit no curse duty control")
 R.selectCurse("elements");eq(R.db.noCurseDuty,false,"selecting a curse clears opt-out")
@@ -444,8 +478,17 @@ for _,lang in ipairs({"en","ru"}) do
   R.openOptions("main");eq(R.options.pages.main.title.value,R.L("sectionMain"),"localized general settings title")
 end
 R.demo=false
-SlashCmdList.RAIDLOCK("demo ready");check(R.demo and R.demoReady,"ready demo explicitly enabled")
-local rv=R.Ready.view(R.previewModel(),now,{})
-check(rv.active,"ready demo active")
-SlashCmdList.RAIDLOCK("demo");check(not R.demo and not R.demoReady,"normal demo reset")
+SlashCmdList.RAIDLOCK("stats");eq(R.tasks.selected,"stats","stats slash opens separate statistics")
+eq(#R.tasks.pages.stats.rows,5,"all five session counters available")
+R.db.showNonWarlock=true;R.isLock=false;R.demo=true;R.render();check(not R.hud:IsShown(),"nonwarlock legacy setting and demo cannot expose HUD")
+R.isLock=true;R.demo=false;R.db.showNonWarlock=true;R.db.showReadiness=true;R.initDB();eq(R.db.showNonWarlock,nil,"old class setting removed");eq(R.db.showReadiness,nil,"old prep setting removed")
+R.db.summonPatternVersion=nil;R.db.summonKeywords=R.legacySummonKeywords;R.initDB()
+eq(R.db.summonKeywords,R.defaults.summonKeywords,"existing profiles receive compact pattern defaults")
+R.db.summonKeywords="777; special summon";R.initDB()
+eq(R.db.summonKeywords,"777; special summon","subsequent reload preserves customized patterns")
+local oldHUD=R.hud;local oldCreateLine=Methods.CreateLine
+Methods.CreateLine=nil;R.hud=nil;R.createHUD()
+eq(#R.hud.grip.marks,27,"diagonal texture fallback without native line API")
+for _,mark in ipairs(R.hud.grip.marks) do check(not mark:IsShown(),"fallback marks hidden by default") end
+Methods.CreateLine=oldCreateLine;R.hud=oldHUD;frames.RaidLockHUD=oldHUD
 print("Raid Lock: "..n.." total mock checks passed")
