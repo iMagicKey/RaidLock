@@ -2,7 +2,7 @@
 
 Install ZIP: `python3 tools/package.py`. CI runs syntax / all four Lua mock suites and builds a ZIP; no automatic production release on code push.
 
-1. Publish a GitHub pre-release named Raid Lock 0.3.0-beta, upload the install ZIP, and describe unverified client behavior accurately.
+1. Publish a GitHub pre-release named Raid Lock 0.3.1-beta, upload the install ZIP, and describe unverified client behavior accurately.
 2. CurseForge Author Portal: upload to the existing World of Warcraft project named Raid Lock — Raid Assistant (ID 1921323), Warlock category, MIT, English-only listing from CURSEFORGE-DESCRIPTION.md. Use an original logo.
 3. File channel Beta, supported exact game version **Forever 1.60.1 and 1.60.2** (not Classic). Choose the correct flavor in the portal.
 4. Verify the file's review state. An accepted upload does not mean moderator approval.

@@ -1,39 +1,32 @@
 # Raid Lock
 
-**0.3.0-beta** · World of Warcraft: **Forever** 1.60.1–1.60.2 · Interface 16001, 16002 · MIT
+**0.3.1-beta** · World of Warcraft: **Forever** 1.60.1–1.60.2 · Interface 16001, 16002 · MIT
 
 A lightweight raid assistant for warlocks. Keep your raid supplied, coordinate tasks with other warlocks, and prepare for the next pull without a full raid ledger.
 
 [CurseForge project](https://www.curseforge.com/wow/addons/raid-lock-raid-assistant) · Project ID 1921323.
 
 ## Features
-- Missing Healthstones only by default; known owners are hidden. Unknown status is a collapsed count, not a shortage. Optional holders and owner-reported cooldowns.
-- Active Soulstone recipients and remaining durations; stale observations marked with a tilde. Optional warlock SS cooldowns.
-- Shared Soul Shards (including equipped reagent bag), carried HS/SS, utility curses, and duplicate assignment warnings.
-- **My Tasks HUD:** personal HS work (up to three priority names), unknown count, active SS, assigned curse, own Shard estimate and pending summons. Click for full details; turn My Tasks off for the original detailed HUD.
-- **Smart HUD:** separate solo, party and raid rules; a compact native-icon strip in combat; expanded preparation during Ready Checks and after a failed boss encounter. Manual show/hide lasts for the current context instead of permanently disabling the HUD.
-- **Raid tasks:** shared HS and summon queues (exact EN/RU requests such as `hs`, `хс`, `123`), explicit claims, multi-subgroup responsibility, assigned-role priority and clickable roster picker. Summon invitations and recipient prompt reports are separate from manually confirmed completion.
-- **SS coordination:** planned recipient, actual readable caster and expiry, assigned caster cooldown and suggested backup when a ready stone is reported.
-- **Utility:** synchronized declared Portal of Summoning provider and guarded learned spell/CD checks; optional Imp/Blood Pact, Banish, Spell Lock, Devour Magic and Fear duties with group or target mark.
-- **Preparation:** confirmed and unknown HS, SS coverage/expiry, assignment conflicts, pending summons and a Shard budget and individual task costs with synchronized personal reserves, configurable required-curse checklist and explicit no-curse-duty declaration. Optional personal demon, Demonic Sacrifice, Firestone/Spellstone checks and local session statistics.
-- Eight settings categories with hover help, a movable/scalable HUD, minimap launcher and automatic EN/RU game locale.
-- Native item/spell textures (square sizing and symmetric crop); in-client texture gallery with IDs/paths for troubleshooting.
-- Optional non-warlock visible HUD; non-warlock background data sharing.
+- A single compact HUD with six independently collapsible sections: **No Healthstone** (confirmed missing / whole roster), **Soulstone** (remaining timers), **Soulstone cooldown**, **Soul Shards** (per-warlock count), **Curses**, and **Summon queue** (active count). Unknown HS stays in the tooltip and is never treated as missing.
+- Minimize to one strip via -/+, pin/unpin header movement, resize from the lower-right handle. Separate solo, party and raid auto-show rules. The same layout remains in combat; unavailable information is shown as a dash.
+- Shared queue for group-chat requests such as `123` and `123 sum please`; configurable EN/RU exact phrases or trailing wildcard. Claims, invitations, release, completion and cancellation are synchronized. The queue opens inline in the HUD; the management button remains available.
+- Soulstone coordination (planned recipient, readable actual caster/expiry, assigned cooldown, suggested backup), required-curse checklist, optional Portal of Summoning provider and utility duties. Readiness, shard budgets, personal demon/weapon checks and optional statistics remain in the separate task panel.
+- Nine localized settings categories with hover help, minimap launcher, automatic EN/RU game locale and manual override. Native square item/spell textures and `/rl icons` gallery.
+- Optional visible HUD on other classes; permitted background owner-data sharing.
 
 ## Installation
-1. Download the release ZIP and extract into **Forever**'s `Interface/AddOns` folder, resulting in `RaidLock/RaidLock.toc`.
-2. Enable Raid Lock. `/rl` or `/raidlock` opens settings. Left-click the minimap icon to show/hide the HUD, right-click for settings, drag to move.
-3. `/rl auto` restores automatic visibility; `/rl tasks` opens raid tasks; `/rl ready` opens a manual readiness summary; `/rl icons` opens the texture gallery; `/rl stats` opens the readiness/statistics page. Enable session statistics to see counters.
-4. `/rl demo` previews sample data (`/rl demo ready` also toggles a sample preparation check), `/rl sync` refreshes permitted reports, `/rl debug` prints non-identifying diagnostics, `/rl reset` resets position. New installs show the HUD in parties/raids, not solo; existing explicit visibility settings are retained.
+1. Extract the release ZIP into **Forever**'s `Interface/AddOns` folder, resulting in `RaidLock/RaidLock.toc`.
+2. Enable Raid Lock. `/rl` or `/raidlock` opens settings. Left-click the minimap icon to open a HUD hidden by a visibility rule, otherwise fold/unfold; right-click for settings, drag to move the icon. Fresh installs show in a party/raid, not solo; existing explicit rules are retained.
+3. `/rl auto` restores automatic visibility; `/rl tasks` opens management; `/rl ready` opens a preparation summary; `/rl icons` opens the texture gallery; `/rl stats` opens readiness/statistics.
+4. `/rl demo` previews sample data (`/rl demo ready` toggles a sample preparation check), `/rl sync` refreshes permitted reports, `/rl debug` prints non-identifying diagnostics, `/rl reset` resets position and size.
 
-## Data accuracy
-- Direct owner reports take precedence. An observed successful HS trade is an estimated issue for 15 minutes, not remote inventory access. Reports expire after 100 seconds. An unavailable inventory is unknown, not zero; bank contents are excluded.
-- Optional cooldowns and directly observed auras depend on permitted game APIs. A tilde marks last known information. In combat, aura/cooldown data or communications may be restricted; updates resume when allowed. An unknown remote item or aura is never treated as confirmed missing.
-- The summon queue and curse/HS/SS assignments describe player intentions, not automatic actions or proof of a cast, teleport or aura. All participating warlocks should update to 0.3.0-beta for multi-group plans, HS claims, prompt reports and other new tasks. The basic RL1 reports remain compatible with older peers; legacy X mirrors at most a single group. Assignment coverage is a plan, not evidence of an active enemy debuff. Required curses are a local configurable checklist.
-- Group-scoped tasks expire after 15 minutes. A current warlock may relay observed requests/closures if the origin leaves; claims are never relayed. Same-roster UI reload recovery uses a short (120 s) per-character snapshot and rejects changed group identities when known. A roster change may prevent restore rather than guessing.
-- Shard budget is planning guidance: known demand and available stock are separate from incomplete reports. Explicit HS requests remain separate from confirmed shortages. Portal costs are estimates from known spell variants and are reserved in addition to ordinary summon work; unknown reserve/stock is not treated as confirmed. Personal utility expectations are configurable; unavailable API values remain unknown. Session statistics are local, transient, net bag changes and observed events/manual marks, not a combat log.
-- No automatic gameplay, public chat messages, protected actions, combat-log access or secret-value circumvention. Designed for Forever, not Retail or Classic Era.
-- This beta passes local mock tests. In-game verification of the new modules and actual client textures is still pending.
+## Data accuracy and limitations
+- Owner reports take precedence. An observed successful HS trade is an estimate for 15 minutes, not remote inventory access. Reports expire after 100 seconds. An unavailable inventory is unknown, not zero; bank contents are excluded, equipped reagent bags are included.
+- Directly observed auras and owner-reported cooldowns depend on permitted game APIs. Unavailable observations are shown as dashes. Combat restrictions may delay updates or group messages.
+- Summon claims describe coordination, not proven spell casts. Range is local to each warlock: only readable positive evidence means nearby; an unchecked result is unknown. Two separated positive observations after the claiming warlock's declared invitation close that worker's request. Manual completion remains available. A recipient prompt ending is not itself proof of arrival.
+- Group-scoped tasks expire after 15 minutes. A current warlock may relay observed requests/closures if the origin leaves; claims are never relayed. Same-roster UI reload recovery uses a short (120 s) per-character snapshot and rejects changed group identities when known. Basic and extended RL1 messages remain compatible; use 0.3.1-beta on participating warlocks for consistent HUD and request handling.
+- Shard budget in preparation is planning guidance; assignment and readiness declarations do not prove an active enemy debuff or cast. HS assignment controls are paused in the new HUD; legacy protocol data is retained for compatibility. No automated gameplay, public chat messages, protected actions, combat-log access or secret-value circumvention.
+- The beta passes local mock tests. In-game verification of native textures, APIs and multiplayer remains pending. Designed for Forever, not Retail or Classic Era.
 
 ## Development and documentation
 [English guide](RaidLock/README_EN.txt) · [Russian guide](RaidLock/README_RU.txt) · [Testing](docs/TESTING.md) · [Research](docs/RESEARCH.md) · [CurseForge description](docs/CURSEFORGE-DESCRIPTION.md)

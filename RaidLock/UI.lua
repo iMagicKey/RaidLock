@@ -1,6 +1,8 @@
 local _, R = ...
 local M=R.Model
 local W, RH, MAX_ROWS = 270, 21, 12
+local HEADER_H, PAD_H = 29, 38
+local function clamp(v,lo,hi) return math.max(lo,math.min(hi,v)) end
 local function nativeIcon(key) return R.icon and R.icon(key) or R.icons[key] end
 local COL={white={.92,.91,.96},dim={.57,.57,.65},purple={.76,.62,.97},red={1,.40,.42},green={.41,.84,.53},gold={.97,.78,.34},blue={.42,.72,.95}}
 local function textColor(fs,c) c=c or COL.white; fs:SetTextColor(c[1],c[2],c[3]) end
@@ -42,7 +44,7 @@ local function button(parent, label, width, height, cb)
   return b
 end
 local function timer(exp,now)
-  if not exp or exp<0 then return "?" end
+  if not exp or exp<0 then return "-" end
   if exp==0 or exp<=now then return R.L("ready") end
   local s=math.ceil(exp-now);return string.format("%02d:%02d",math.floor(s/60),s%60)
 end
@@ -79,7 +81,7 @@ end
 local function coordView(model,now)
   if R.demo then
     local a="Player-1-00000001"; local b="Player-1-00000002"; local c="Player-1-00000005"
-    return {summons={{id=c,name="Frostmage",claimedBy=b,claimName="Shadowweaver",t=now-20}},
+    return {summons={{id=c,name="Frostmage",class="MAGE",claimedBy=b,claimName="Shadowweaver",t=now-20,range="far"},{id="Player-1-00000006",name="Swiftblade",class="ROGUE",t=now-10,range="unknown"}},
       hsRequests={{id=c,name="Frostmage",class="MAGE",role="DAMAGER",requestOnly=true,t=now-5}},
       hsClaims={{id=a,name="Felcaster",group=1,groups={1,3},mask=5},{id=b,name="Shadowweaver",group=2,groups={2},mask=2}},
       ssPlans={{id=a,name="Felcaster",target="Player-1-00000004",targetName="Lightpriest",observed=true,status="own",expires=now+1480,cd=now+1400}},
@@ -96,8 +98,8 @@ end
 local function taskLink(page,id) return function() R.openTasks(page,id) end end
 local function budgetText(b)
   if not b then return "?" end
-  local available=b.reported==0 and "?" or (b.reported and b.totalLocks and b.reported<b.totalLocks and "~" or "")..tostring(b.available or "?")
-  return available.." / "..(b.unknown and "~" or "")..tostring(b.needed or "?")
+  local available=b.reported==0 and "-" or tostring(b.available or "-")
+  return available.." / "..(b.unknown and "-" or tostring(b.needed or "-"))
 end
 local function personalColor(status)
   return status=="ready" and COL.green or status=="missing" and COL.red or COL.gold
@@ -120,278 +122,109 @@ end
 local function portalText(p,now)
   if p.cd==-2 then return R.L("portalUnlearned") end
   if p.cd==nil or p.cd<0 then return "?" end
-  return (not R.demo and R.inCombat() and "~" or "")..timer(p.cd,now)
+  return not R.demo and R.inCombat() and "-" or timer(p.cd,now)
 end
 local function utilityIcon(u) return nativeIcon(u=="imp" and "pet" or u) end
-local function ownRows(model,now,compact,coord,ready,v)
-  local d=R.db;local rows={};local me=coord and coord.previewMe or R.me
-  local p=M.fresh(model,me,now);local mine=coord and coord.hsMine or {};local requests=coord and coord.hsRequests or {}
-  local hsTip=R.L("missing")..": "..#v.missing.."\n"..R.L("hsRequestCount")..": "..#requests.."\n"..R.L("unknown")..": "..#v.unknown
-  if ready and ready.active and d.showReadiness then
-    local issues=ready.issues or {}
-    add(rows,R.L(readyReason(ready)),tostring(#issues),COL.purple,#issues==0 and COL.green or COL.gold,nativeIcon("ready"),R.L("tip_tasks"),taskLink("ready"))
-    if not compact and d.readyExpand then
-      for i=1,math.min(3,#issues) do local r=issues[i];add(rows,R.L(r.key),issueText(r.detail),COL.white,personalColor(r.status),r.icon,R.L(r.key),taskLink("ready")) end
-      if #issues>3 then add(rows,R.L("readyIssues"),"+"..(#issues-3),COL.dim,COL.gold,nil,R.L("tip_tasks"),taskLink("ready")) end
-    end
-  end
-  if d.showMissing or d.showUnknown or d.showReady or d.showHSCD then
-    local showList={}
-    if d.showMissing then
-      if d.myOnlyHS and coord then for _,r in ipairs(mine) do showList[#showList+1]=r end
-      else
-        local seen={};for _,r in ipairs(v.missing) do showList[#showList+1]=r;seen[r.id]=true end
-        for _,r in ipairs(requests) do if not seen[r.id] then showList[#showList+1]={id=r.id,name=r.name,class=r.class,role=r.role,requestOnly=true};seen[r.id]=true end end
-        local rank={TANK=1,HEALER=2,DAMAGER=3}
-        table.sort(showList,function(a,b)
-          local x=rank[model.members[a.id] and model.members[a.id].role] or 4;local y=rank[model.members[b.id] and model.members[b.id].role] or 4
-          if d.prioritizeRoles and x~=y then return x<y end;return a.name<b.name
-        end)
-      end
-    end
-    local count=#showList
-    if d.showMissing or d.showUnknown and #v.unknown>0 then
-      local detail=tostring(count)..(d.showUnknown and #v.unknown>0 and " / ?"..#v.unknown or "")
-      add(rows,R.L("HSTasks"),detail,COL.purple,count>0 and COL.gold or #v.unknown>0 and COL.dim or COL.green,nativeIcon("hs"),hsTip,taskLink("assignments"))
-      if not compact then
-        for i=1,math.min(count,3) do local r=showList[i]
-          add(rows,r.name,r.requestOnly and R.L("hsRequested") or "- HS",classColor(r.class),r.requestOnly and COL.gold or COL.red,nil,roleText(model.members[r.id]).."\n"..R.L(r.requestOnly and "hsRequestCount" or "demand"),taskLink("assignments",r.id))
-        end
-        if count>3 then add(rows,R.L("HSTasks"),"+"..(count-3),COL.dim,COL.gold,nil,hsTip,taskLink("assignments")) end
-      end
-    end
-    if not compact and d.showUnknown and d.unknownExpanded then
-      for _,r in ipairs(v.unknown) do add(rows,r.name,"?",classColor(r.class),COL.dim,nil,R.L("noAddon")) end
-    end
-    if not compact and d.showReady then
-      for _,r in ipairs(v.held) do if not (d.showHSCD and r.p and r.p.hcd>now) then add(rows,r.name,"HS",classColor(r.class),COL.green,nil,R.L("ownBags")) end end
-      for _,r in ipairs(v.given) do add(rows,r.name,"~ HS",classColor(r.class),COL.gold,nil,R.L("issued")) end
-    end
-    if d.showHSCD then
-      if compact then if #v.cooldowns>0 then add(rows,"HS "..R.L("cd"),tostring(#v.cooldowns),COL.purple,COL.gold,nativeIcon("hs"),R.L("tip_showHSCD"),taskLink("assignments")) end
-      else for _,r in ipairs(v.cooldowns) do add(rows,r.name,timer(r.p.hcd,now),classColor(r.class),COL.gold,nativeIcon("hs"),R.L("ownBags")) end end
-    end
-  end
-  if d.showSS then
-    local ownPlan
-    for _,q in ipairs(coord and coord.ssPlans or {}) do if q.id==me then ownPlan=q;break end end
-    local restricted=not R.demo and R.auraRestricted()
-    local earliest=v.ss[1];for _,r in ipairs(v.ss) do if r.aura.expires<(earliest and earliest.aura.expires or math.huge) then earliest=r end end
-    if compact then
-      local label=earliest and ((earliest.stale or restricted) and "~" or "")..timer(earliest.aura.expires,now) or "?"
-      add(rows,"SS",label,COL.purple,earliest and COL.purple or COL.dim,nativeIcon("ss"),R.L("tip_showSS"),taskLink("assignments"))
-    else
-      -- Active targets, not a duplicate plan ledger. Preserve name and timer.
-      for i=1,math.min(3,#v.ss) do local r=v.ss[i];local a=r.aura;local caster=a.source and model.members[a.source]
-        add(rows,"SS: "..r.name,((r.stale or restricted) and "~" or "")..timer(a.expires,now),classColor(r.class),a.expires-now<120 and COL.gold or COL.purple,nativeIcon("ss"),R.L(a.direct and "visible" or "observed")..(caster and "\n"..caster.name or ""),taskLink("assignments",r.id))
-      end
-      if #v.ss>3 then add(rows,"SS","+"..(#v.ss-3),COL.dim,COL.purple,nativeIcon("ss"),R.L("tip_showSS"),taskLink("assignments")) end
-      if #v.ss==0 then add(rows,"SS","?",COL.purple,COL.dim,nativeIcon("ss"),R.L(restricted and "noSSRestricted" or "noSS"),taskLink("assignments")) end
-      if d.showSSPlans and ownPlan and (ownPlan.status=="missing" or ownPlan.status=="unknown") then
-        local tip=ssPlanText(ownPlan,now)..(ownPlan.backup and "\n"..R.L("taskSSBackup")..": "..ownPlan.backup.name or "")
-        local right=ownPlan.cd and ownPlan.cd>now and timer(ownPlan.cd,now) or ownPlan.status=="missing" and R.L("taskPending") or "?"
-        add(rows,ownPlan.targetName,right,COL.purple,COL.gold,nativeIcon("ss"),tip,taskLink("assignments",ownPlan.target))
-      end
-    end
-  end
-  if d.showSSPlans and not d.showSS then
-    for _,q in ipairs(coord and coord.ssPlans or {}) do if q.id==me then
-      add(rows,q.targetName,q.cd and q.cd>now and timer(q.cd,now) or ssPlanText(q,now),COL.purple,COL.gold,nativeIcon("ss"),ssPlanText(q,now),taskLink("assignments",q.target));break
-    end end
-  end
-  if d.showSSCD then
-    if compact then add(rows,"SS "..R.L("cd"),timer(p and p.scd,now),COL.purple,COL.gold,nativeIcon("ss"),R.L("tip_showSSCD"),taskLink("assignments"))
-    else for _,r in ipairs(v.locks) do add(rows,r.name,timer(r.p and r.p.scd,now),classColor(r.class),COL.dim,nativeIcon("ss"),R.L("tip_showSSCD")) end end
-  end
-  if d.showCurses then
-    local id=p and p.curse or (not R.demo and d.curse) or "none";local noDuty=not R.demo and d.noCurseDuty
-    local conflict=(v.conflicts[id] or 0)>1
-    local missing={};for k,flag in pairs(R.requiredCurseKeys) do if d[flag] and not v.conflicts[k] then missing[#missing+1]=R.curseShort(k) end end;table.sort(missing)
-    local text=noDuty and R.L("utility_none") or R.curseShort(id)
-    local hint=R.L("curseHint").."\n"..R.curseName(id)..(#missing>0 and "\n"..R.L("readyRequiredCurse")..": "..table.concat(missing,", ") or "")
-    add(rows,R.L("assign"),(conflict or #missing>0) and "! "..text or text,COL.purple,(conflict or #missing>0) and COL.gold or COL.white,R.curseIcon(id),hint,function() R.openOptions("curses") end)
-  end
-  local budget=ready and ready.budget
-  if d.showBudget or d.showStock and d.stockShards then
-    local avail=budget and budget.personalAvailable or p and p.shards
-    local need=budget and (budget.personalNeeded or budget.personalReserve)
-    local available=avail and avail>=0 and tostring(avail) or "?"
-    local total=d.showBudget and need and available.." / "..need or available
-    local hint=R.L("tip_shardReserve")..(budget and "\n"..R.L("shardBudget")..": "..budgetText(budget) or "")
-    add(rows,R.L("budgetOwn"),total,COL.purple,budget and budget.personalShort and budget.personalShort>0 and COL.red or COL.white,nativeIcon("shard"),hint,taskLink("ready"))
-  end
-  if d.showStock and not d.stockShards and not d.stockExpanded and (d.stockHS or d.stockSS) then
-    local x={};for _,k in ipairs({"hs","ss"}) do if d[k=="hs" and "stockHS" or "stockSS"] then x[#x+1]=p and p[k]>=0 and tostring(p[k]) or "?" end end
-    add(rows,R.L("stockShort"),table.concat(x," / "),COL.purple,COL.white,nativeIcon("hs"),R.L("stockHint"),taskLink("ready"))
-  end
-  if d.showStock and d.stockExpanded and not compact then
-    for _,r in ipairs(v.locks) do
-      local counts={}
-      for _,k in ipairs({"shards","hs","ss"}) do if d[k=="shards" and "stockShards" or k=="hs" and "stockHS" or "stockSS"] then counts[#counts+1]=r.p and r.p[k]>=0 and tostring(r.p[k]) or "?" end end
-      add(rows,r.name,table.concat(counts," / "),classColor(r.class),COL.white,nil,R.L("stockHint"),taskLink("ready"))
-    end
-  end
-  if d.showSummons and coord and #(coord.summons or {})>0 then
-    local work=0;for _,r in ipairs(coord.summons) do if r.claimedBy==me or not r.claimedBy then work=work+1 end end
-    add(rows,R.L("summonQueue"),work.." / "..#coord.summons,COL.purple,COL.gold,nativeIcon("summon"),R.L("tip_tasks"),taskLink("summons"))
-  end
-  if d.showPortal and coord then for _,r in ipairs(coord.portals or {}) do if r.assigned and (r.id==me or #(coord.summons or {})>0) then
-    add(rows,R.L("showPortal"),portalText(r,now),COL.purple,r.cd==0 and COL.green or COL.gold,nativeIcon("portal"),r.name.."\n"..R.L("tip_showPortal"),taskLink("utility"));break
-  end end end
-  if d.showUtility and coord then for _,r in ipairs(coord.utilities or {}) do if r.id==me then
-    add(rows,R.L("utility_"..r.utility),r.mark>0 and tostring(r.mark) or "-",COL.purple,COL.white,utilityIcon(r.utility),R.L("tip_taskUtility"),taskLink("utility"));break
-  end end end
-  if d.showSessionStats and not compact and ready and ready.stats then add(rows,R.L("sessionStats"),"+"..ready.stats.gained.." / -"..ready.stats.spent,COL.purple,COL.dim,nativeIcon("stats"),R.L("tip_tasks"),taskLink("ready")) end
-  return rows,v
+-- A single, stable accordion. Each section retains its expansion preference.
+local function hsSummary(v)
+  local known=#v.missing+#v.held
+  return (v.count==0 or known==0) and ("- / "..(v.count>0 and v.count or "-")) or string.format("%d / %d",#v.missing,v.count)
 end
-function R.makeRows(model,now,compact,coord,ready)
+local function section(rows,key,label,summary,icon,tip,color,width)
+  add(rows,R.L(label),summary or "",COL.purple,color or COL.dim,nativeIcon(icon),R.L("hudSectionToggle")..(tip and "\n"..tip or ""),function() prefToggle(key) end)
+  local r=rows[#rows];r.header=true;r.section=key;r.expanded=R.db[key];r.rightWidth=width or (summary and summary~="" and 90 or 4)
+  return r.expanded
+end
+local function detail(rows,key,name,value,color,rightColor,ico,tip,width)
+  add(rows,name,value,color,rightColor,ico,tip);local r=rows[#rows];r.section=key;r.rightWidth=width or 112
+end
+local function empty(rows,key) detail(rows,key,"-","",COL.dim,COL.dim,nil,R.L("hudUnavailable")) end
+local function summonStatus(q,now)
+  local status=q.claimedBy and (q.claimName or "-") or R.L("summonWaiting")
+  local range=R.L(q.range=="near" and "summonNear" or q.range=="far" and "summonFar" or "summonUnknown")
+  local color=q.claimedBy and COL.green or COL.gold
+  local evidence
+  if q.evidence=="pending" then evidence=R.L("taskInviteObserved").." "..timer(q.inviteExpires,now)
+  elseif q.evidence=="ended" then evidence=R.L("taskInviteEnded")
+  elseif q.invited then evidence=R.L("taskInvited") end
+  -- Keep the worker's name visible even after an invitation is reported.
+  -- The full evidence and locally observed range remain available on hover.
+  if not q.claimedBy then
+    if q.evidence=="pending" or q.invited then status=R.L("hudInvited")
+    elseif q.evidence=="ended" then status=R.L("hudVerifyArrival")
+    elseif q.range=="near" then status=range;color=COL.dim end
+  end
+  if evidence then color=COL.blue end
+  local tip=q.name.."\n"..status.."\n"..range
+  if evidence then tip=tip.."\n"..evidence end
+  if q.claimedBy then tip=tip.."\n"..R.L("summonInProgress")..": "..(q.claimName or "-") end
+  return status,color,tip
+end
+function R.makeRows(model,now,coord)
   local v=M.view(model,now);local d=R.db;local rows={}
-  if coord==nil then coord=coordView(model,now) end
-  if ready==nil then ready=readyView(model,now,coord) end
-  if d.showMyTasks and (R.isLock or R.demo) then return ownRows(model,now,compact,coord,ready,v) end
-  if d.showMissing or d.showReady or d.showUnknown or d.showHSCD then
-    local has=#v.held+#v.given
-    local total=string.format("%d/%d",has,v.count)
-    if #v.given>0 then total="~"..total end
-    if compact and d.showUnknown and #v.unknown>0 then total=total.."  ?"..#v.unknown end
-    local hsTip=R.L("countHint").."\n"..R.L("unknown")..": "..#v.unknown
-    add(rows,R.L("missing")..": "..#v.missing,total,COL.purple,COL.dim,nativeIcon("hs"),hsTip,compact and taskLink("assignments") or nil)
-    if compact then rows[#rows].tileText=tostring(#v.missing)..(d.showUnknown and #v.unknown>0 and " / ?"..#v.unknown or "");rows[#rows].rightColor=#v.missing>0 and COL.red or COL.green end
-    if d.showMissing and not compact then
-      for _,r in ipairs(v.missing) do add(rows,r.name,"- HS",classColor(r.class),COL.red,nil,R.L("demand").."\n"..R.L("ownBags")) end
-      if #v.missing==0 and #v.unknown==0 and #v.given==0 then add(rows,R.L("allSet"),"",COL.green) end
-    end
-    if d.showReady and not compact then
-      for _,r in ipairs(v.held) do
-        if not (d.showHSCD and r.p and r.p.hcd>now) then add(rows,r.name,R.L("held"),classColor(r.class),COL.green,nil,R.L("ownBags")) end
-      end
-      for _,r in ipairs(v.given) do add(rows,r.name,"~ HS",classColor(r.class),COL.gold,nil,R.L("issued")) end
-    end
-    if d.showHSCD then
-      if compact then
-        local nextCD;for _,r in ipairs(v.cooldowns) do if not nextCD or r.p.hcd<nextCD then nextCD=r.p.hcd end end
-        if nextCD then add(rows,"HS "..R.L("cd"),#v.cooldowns.."  "..timer(nextCD,now),COL.purple,COL.gold,nativeIcon("hs"),R.L("showHSCD")) end
-      else
-        for _,r in ipairs(v.cooldowns) do add(rows,r.name,timer(r.p.hcd,now),classColor(r.class),COL.gold,nativeIcon("hs"),R.L("ownBags")) end
-      end
-    end
-    if d.showUnknown and #v.unknown>0 and not compact then
-      add(rows,R.L("unknown"),tostring(#v.unknown)..(d.unknownExpanded and "  -" or "  +"),COL.dim,COL.dim,nil,R.L("noAddon"),function() prefToggle("unknownExpanded") end)
-      if d.unknownExpanded then for _,r in ipairs(v.unknown) do add(rows,r.name,"?",classColor(r.class),COL.dim,nil,R.L("noAddon")) end end
+  local restricted=not R.demo and R.auraRestricted()
+  local combat=not R.demo and R.inCombat()
+  if d.showMissing then
+    local tip=R.L("hudMissingTip").."\n"..R.L("unknown")..": "..#v.unknown
+    if #v.given>0 then tip=tip.."\n"..R.L("given")..": "..#v.given end
+    if d.showUnknown and #v.unknown>0 then local names={};for _,r in ipairs(v.unknown) do names[#names+1]=r.name end;tip=tip.."\n"..table.concat(names,", ") end
+    if section(rows,"missingExpanded","hudMissing",hsSummary(v),"hs",tip,#v.missing>0 and COL.red or COL.dim,68) then
+      for _,r in ipairs(v.missing) do detail(rows,"missingExpanded",r.name,"",classColor(r.class),COL.dim,nil,R.L("ownBags")) end
+      if #v.missing==0 then empty(rows,"missingExpanded") end
     end
   end
   if d.showSS then
-    local ssSummary=tostring(#v.ss)
-    if compact then
-      local earliest;for _,r in ipairs(v.ss) do if r.aura and (not earliest or r.aura.expires<earliest) then earliest=r.aura.expires end end
-      if earliest then ssSummary=ssSummary.."  "..timer(earliest,now) end
-      local stale=not R.demo and R.auraRestricted();for _,r in ipairs(v.ss) do stale=stale or r.stale end
-      if stale then ssSummary="~"..ssSummary end
+    local ss={};for _,r in ipairs(v.ss) do ss[#ss+1]=r end
+    table.sort(ss,function(a,b)
+      if a.aura.expires~=b.aura.expires then return a.aura.expires>b.aura.expires end
+      if a.name~=b.name then return a.name<b.name end;return a.id<b.id
+    end)
+    local times,hints={},{}
+    for _,r in ipairs(ss) do local t=not restricted and not r.stale and timer(r.aura.expires,now) or "-"
+      if t~="-" then times[#times+1]=t end;hints[#hints+1]=r.name..": "..t
     end
-    add(rows,R.L("ss"),ssSummary,COL.purple,COL.dim,nativeIcon("ss"),nil,compact and taskLink("assignments") or nil)
-    if not compact then for _,r in ipairs(v.ss) do
-      local a=r.aura;local dirty=r.stale or not R.demo and R.auraRestricted()
-      local caster=a.source and model.members[a.source]
-      local tip=R.L(a.direct and "visible" or "observed")..(caster and "\n"..R.L("source")..": "..caster.name or "")
-      if dirty then tip=tip.."\n"..R.L("stale") end
-      add(rows,r.name,(dirty and "~" or "")..timer(a.expires,now),classColor(r.class),a.expires-now<120 and COL.gold or COL.purple,nil,tip)
-    end
-    if #v.ss==0 then add(rows,R.L(not R.demo and R.auraRestricted() and "noSSRestricted" or "noSS"),"",COL.dim) end end
-  end
-  if d.showSSCD then
-    if compact then
-      local count,earliest=0,nil;for _,r in ipairs(v.locks) do if r.p and r.p.scd>now then count=count+1;if not earliest or r.p.scd<earliest then earliest=r.p.scd end end end
-      if earliest then add(rows,"SS "..R.L("cd"),count.."  "..timer(earliest,now),COL.purple,COL.gold,nativeIcon("ss"),R.L("showSSCD")) end
-    else
-      add(rows,"SS "..R.L("cd"),"",COL.purple,COL.dim,nativeIcon("ss"))
-      for _,r in ipairs(v.locks) do add(rows,r.name,timer(r.p and r.p.scd,now),classColor(r.class),COL.dim,nil,R.L("ownBags")) end
-    end
-  end
-  local stockKeys={}
-  if d.stockShards then stockKeys[#stockKeys+1]="shards" end
-  if d.stockHS then stockKeys[#stockKeys+1]="hs" end
-  if d.stockSS then stockKeys[#stockKeys+1]="ss" end
-  if d.showStock and #stockKeys>0 then
-    local totals={};local labels={}
-    for _,k in ipairs(stockKeys) do
-      local n=0; for _,r in ipairs(v.locks) do if r.p and r.p[k]>=0 then n=n+1 end end
-      totals[#totals+1]=n==0 and "?" or (n<v.lockCount and "~" or "")..v.totals[k]
-      labels[#labels+1]=R.L(k)
-    end
-    add(rows,R.L("stockShort"),table.concat(totals," / "),COL.purple,COL.white,nativeIcon("shard"),table.concat(labels," / ").."\n"..R.L("stockHint"),function() if not compact then prefToggle("stockExpanded") else R.openTasks("ready") end end)
-    if compact then local short=table.concat(totals,"/");rows[#rows].tileText=#short>10 and totals[1] or short end
-    if d.stockExpanded and not compact then
-      for _,r in ipairs(v.locks) do
-        local x={};for _,k in ipairs(stockKeys) do x[#x+1]=r.p and r.p[k]>=0 and tostring(r.p[k]) or "?" end
-        add(rows,r.name,table.concat(x," / "),classColor(r.class),COL.white)
+    local limit=math.max(1,math.min(3,math.floor(((d.hudWidth or W)-170)/43)))
+    local selected={};for i=1,math.min(limit,#times) do selected[#selected+1]=times[i] end
+    local summary=#selected>0 and table.concat(selected,"  ") or "-"
+    if #times>limit then summary=summary.." +"..(#times-limit) end
+    if section(rows,"ssExpanded","hudSS",summary,"ss",#hints>0 and table.concat(hints,"\n") or R.L("hudUnavailable"),COL.purple,limit*45+18) then
+      for _,r in ipairs(ss) do
+        local a=r.aura;local dirty=r.stale or restricted;local caster=a.source and model.members[a.source]
+        local tip=R.L(dirty and "hudUnavailable" or a.direct and "visible" or "observed")..(caster and "\n"..R.L("source")..": "..caster.name or "")
+        detail(rows,"ssExpanded",r.name,dirty and "-" or timer(a.expires,now),classColor(r.class),dirty and COL.dim or a.expires-now<120 and COL.gold or COL.purple,nil,tip)
       end
+      if #ss==0 then empty(rows,"ssExpanded") end
     end
   end
-  if d.showCurses then
-    local conflicts=0;for _,n in pairs(v.conflicts) do if n>1 then conflicts=conflicts+1 end end
-    add(rows,R.L("curses"),compact and (conflicts>0 and "! "..conflicts or tostring(v.lockReports)) or d.curseExpanded and "-" or "+",COL.purple,conflicts>0 and COL.gold or COL.dim,nativeIcon("curse"),R.L("curseHint"),compact and function() R.openOptions("curses") end or function() prefToggle("curseExpanded") end)
-    if d.curseExpanded and not compact then
-      for _,r in ipairs(v.locks) do
-        local id=r.p and r.p.curse
-        local conflict=id and (v.conflicts[id] or 0)>1
-        local label=id and R.curseName(id) or "?"
-        -- Native spell icon + local compact label. Hover for the full localized spell name.
-        local display=id and R.curseShort(id) or "?"
-        local icon=id and id~="none" and R.curseIcon(id) or nil
-        add(rows,r.name,(conflict and "! " or "")..display,classColor(r.class),conflict and COL.gold or COL.dim,icon,label..(conflict and "\n"..R.L("conflict") or ""))
+  if d.showSSCD and section(rows,"ssCDExpanded","hudSSCD","","ss",R.L("tip_showSSCD")) then
+    for _,r in ipairs(v.locks) do local cd=r.p and r.p.scd;local unknown=not cd or cd<0
+      detail(rows,"ssCDExpanded",r.name,unknown and (combat and "-" or R.L("hudUnknownCD")) or timer(cd,now),classColor(r.class),unknown and COL.dim or cd>now and COL.gold or COL.green,nil,R.L("ownBags"))
+    end
+    if #v.locks==0 then empty(rows,"ssCDExpanded") end
+  end
+  if d.showStock and section(rows,"stockExpanded","hudShards","","shard",R.L("tip_showStock")) then
+    for _,r in ipairs(v.locks) do local n=r.p and r.p.shards
+      detail(rows,"stockExpanded",r.name,n and n>=0 and tostring(n) or "-",classColor(r.class),n and n>=0 and COL.white or COL.dim,nil,R.L("tip_stockShards"))
+    end
+    if #v.locks==0 then empty(rows,"stockExpanded") end
+  end
+  if d.showCurses and section(rows,"curseExpanded","hudCurses","","curse",R.L("curseHint")) then
+    for _,r in ipairs(v.locks) do
+      local id=r.p and r.p.curse;local conflict=id and (v.conflicts[id] or 0)>1
+      detail(rows,"curseExpanded",r.name,id and R.curseShort(id) or "-",classColor(r.class),conflict and COL.gold or COL.dim,id and id~="none" and R.curseIcon(id) or nil,(id and R.curseName(id) or R.L("hudUnavailable"))..(conflict and "\n"..R.L("conflict") or ""),125)
+    end
+    if #v.locks==0 then empty(rows,"curseExpanded") end
+  end
+  if d.showSummons then
+    coord=coord or coordView(model,now)
+    local queue=coord and coord.summons or {}
+    if section(rows,"summonExpanded","hudSummons",coord and tostring(#queue) or "-","summon",R.L("tip_hudSummons"),#queue>0 and COL.gold or COL.dim,58) then
+      for _,q in ipairs(queue) do
+        local status,color,tip=summonStatus(q,now)
+        detail(rows,"summonExpanded",q.name,status,classColor(q.class),color,nil,tip,128)
+        rows[#rows].action=taskLink("summons",q.id)
       end
-    end
-  end
-  if coord then
-    if d.showSummons then
-      local count=#(coord.summons or {})
-      if count>0 then add(rows,R.L("summonQueue"),tostring(count),COL.purple,COL.gold,nativeIcon("summon"),R.L("tip_tasks"),taskLink("summons")) end
-    end
-    if d.showMissing and #(coord.hsRequests or {})>0 then
-      add(rows,R.L("hsRequests"),tostring(#coord.hsRequests),COL.purple,COL.gold,nativeIcon("hs"),R.L("hsRequestCount"),taskLink("assignments"))
-    end
-    if d.showHSAssignments then
-      local mine=#(coord.hsMine or {});local groups=#(coord.hsMissingGroups or {})
-      if mine>0 or groups>0 or coord.hsConflict then
-        local detail=(coord.hsConflict and "! " or "")..tostring(mine).." / "..tostring(groups)
-        add(rows,R.L("hsAssignments"),detail,COL.purple,coord.hsConflict and COL.gold or COL.dim,nativeIcon("hs"),R.L("tip_taskHSGroup"),taskLink("assignments"))
-      end
-    end
-    if d.showSSPlans and #(coord.ssPlans or {})>0 then
-      local count,conflicts=#coord.ssPlans,0;for _,p in ipairs(coord.ssPlans) do if p.conflict then conflicts=conflicts+1 end end
-      add(rows,R.L("ssPlans"),(conflicts>0 and "! " or "")..tostring(count),COL.purple,conflicts>0 and COL.gold or COL.dim,nativeIcon("ss"),R.L("tip_taskSSPlan"),taskLink("assignments"))
-    end
-  end
-  if coord and d.showPortal then
-    for _,r in ipairs(coord.portals or {}) do if r.assigned then add(rows,R.L("showPortal"),portalText(r,now),COL.purple,COL.gold,nativeIcon("portal"),r.name,taskLink("utility")) end end
-  end
-  if ready then
-    local issues=ready.issues or {};local budget=ready.budget
-    if d.showReadiness and ready.active then
-      add(rows,R.L(readyReason(ready)),tostring(#issues),COL.purple,#issues==0 and COL.green or COL.gold,nativeIcon("ready"),(#issues==0 and R.L("readyClear") or R.L("readyIssues")).."\n"..R.L("tip_tasks"),taskLink("ready"))
-      if not compact then
-        for _,i in ipairs(issues) do add(rows,R.L(i.key),issueText(i.detail),COL.white,personalColor(i.status),i.icon,R.L(i.key).."\n"..issueText(i.detail),taskLink("ready")) end
-      end
-    end
-    if d.showBudget and budget then
-      add(rows,R.L("shardBudget"),budgetText(budget),COL.purple,budget.short and budget.short>0 and COL.red or budget.unknown and COL.gold or COL.green,nativeIcon("shard"),R.L("tip_shardReserve"),taskLink("ready"))
-    end
-    if d.showPet and not compact and d.showReadiness and ready.active then
-      for _,p in ipairs(ready.personal or {}) do if p.status=="ready" then add(rows,R.L(p.key),issueText(p.detail),COL.white,personalColor(p.status),p.icon,R.L(p.key).."\n"..issueText(p.detail),taskLink("ready")) end end
-    end
-    if d.showSessionStats and not compact and ready.stats then
-      local st=ready.stats;add(rows,R.L("sessionStats"),"+"..tostring(st.gained or 0).." / -"..tostring(st.spent or 0),COL.purple,COL.dim,nativeIcon("stats"),R.L("tip_tasks"),taskLink("ready"))
-    end
-  end
-  -- Readiness is highest-priority during an active check; bring its status and
-  -- actionable issues into the initially visible area, rather than below stock.
-  if ready and ready.active and d.showReadiness then
-    local at
-    for i,r in ipairs(rows) do if r.ico==nativeIcon("ready") and r.left==R.L(readyReason(ready)) then at=i;break end end
-    if at and at>1 then
-      local count=1+(compact and 0 or #(ready.issues or {}));local block={}
-      for _=1,count do block[#block+1]=table.remove(rows,at) end
-      for i=#block,1,-1 do table.insert(rows,1,block[i]) end
+      if #queue==0 then empty(rows,"summonExpanded") end
     end
   end
   return rows,v
@@ -408,8 +241,8 @@ function R.savePosition()
   local x,y=f:GetLeft(),f:GetTop()
   if x and y then R.db.x=x*ratio;R.db.y=y*ratio-UIParent:GetTop() end
 end
--- Visibility preference = automatic; a user's explicit show/hide is only an
--- in-memory override for the current actual group context, not a saved flag.
+-- The group visibility rule controls hiding; a manual show lasts only for
+-- the current group context. Folding never hides the entire frame.
 local function visibilityContext()
   local mode,epoch
   if R.visibilityContext then mode,epoch=R.visibilityContext() else mode=R.groupMode() end
@@ -428,138 +261,130 @@ function R.hudAllowed()
   local automatic,reason=R.hudAutomatic()
   if reason=="hudNonWarlock" then return false,reason end
   if R.manualHUD==true then return true,"hudManualVisible" end
-  if R.manualHUD==false then return false,"hudManualHidden" end
   return automatic,reason
 end
 local function hudStatus()
   if R.demo then return "preview" end
   local _,why=R.hudAllowed();return why
 end
-function R.hideHUD()
-  visibilityContext();R.demo=false;R.manualHUD=false;R.render()
+function R.setHUDCollapsed(collapsed)
+  if not R.db then return end
+  R.db.hudCollapsed=not not collapsed;R.render()
   if R.refreshOptions then R.refreshOptions() end
 end
+function R.hideHUD() R.setHUDCollapsed(true) end
 function R.toggleHUD()
   if not R.db then return end
   local allowed,why=R.hudAllowed()
-  if R.demo or allowed then R.hideHUD()
-  elseif why=="hudNonWarlock" then R.openOptions("display")
-  else
-    R.manualHUD=true;R.render()
-    if R.refreshOptions then R.refreshOptions() end
-  end
+  if R.demo or allowed then R.setHUDCollapsed(not R.db.hudCollapsed)
+  elseif why=="hudNonWarlock" then R.openOptions("visibility")
+  else R.manualHUD=true;R.setHUDCollapsed(false) end
 end
 function R.resetAutomaticHUD()
   visibilityContext();R.manualHUD=nil;R.demo=false;R.render();if R.refreshOptions then R.refreshOptions() end
 end
 function R.resetHUD()
   if not R.db then return end
-  R.db.x=R.defaults.x;R.db.y=R.defaults.y
+  R.db.x=R.defaults.x;R.db.y=R.defaults.y;R.db.hudWidth=R.defaults.hudWidth;R.db.hudRows=R.defaults.hudRows
   R.position();R.render()
   if R.refreshOptions then R.refreshOptions() end
 end
+local function setPin(f)
+  f.pin.selected=R.db.locked;buttonBorder(f.pin,false)
+  local c=R.db.locked and COL.green or COL.dim
+  for _,t in ipairs(f.pin.parts) do t:SetColorTexture(c[1],c[2],c[3],1) end
+  f.pin.tipKey=R.db.locked and "hudUnpin" or "hudPin"
+end
 function R.createHUD()
   if R.hud then return end
-  local f=CreateFrame("Frame","RaidLockHUD",UIParent,"BackdropTemplate");R.hud=f;bg(f)
-  f:SetSize(W,48);f:SetFrameStrata("MEDIUM"); f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
-  local header=CreateFrame("Button",nil,f);header:SetPoint("TOPLEFT",5,-3);header:SetPoint("TOPRIGHT",-78,-3);header:SetHeight(22)
+  local f=CreateFrame("Frame","RaidLockHUD",UIParent,"BackdropTemplate");R.hud=f;f.resizing=false;bg(f)
+  f:SetSize(W,48);f:SetFrameStrata("MEDIUM");f:SetFrameLevel(1);f:SetMovable(true);f:SetResizable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
+  f:SetScript("OnHide",function(self) if self.resizing then self:StopMovingOrSizing();self.resizing=false end end)
+  if type(f.SetResizeBounds)=="function" then f:SetResizeBounds(W,PAD_H+5*RH,480,PAD_H+25*RH) end
+  local header=CreateFrame("Button",nil,f);header:SetPoint("TOPLEFT",5,-3);header:SetPoint("TOPRIGHT",-101,-3);header:SetHeight(22);f.header=header
   header:RegisterForDrag("LeftButton");header:RegisterForClicks("LeftButtonUp","RightButtonUp")
   header:SetScript("OnDragStart",function() if not R.db.locked then f:StartMoving() end end)
-  header:SetScript("OnDragStop",function() f:StopMovingOrSizing();R.savePosition() end)
+  header:SetScript("OnDragStop",function() f:StopMovingOrSizing();R.savePosition();R.position() end)
   header:SetScript("OnClick",function(_,b) if b=="RightButton" then R.toggleOptions() end end)
   local title=font(header,13);title:SetPoint("LEFT",2,0);title:SetText("Raid Lock");textColor(title,COL.purple)
-  f.sync=font(header,11);f.sync:SetPoint("RIGHT",-5,0);f.sync:SetJustifyH("RIGHT")
+  f.sync=font(header,11);f.sync:SetPoint("RIGHT",-3,0);f.sync:SetJustifyH("RIGHT")
+  f.summaryIcon=header:CreateTexture(nil,"ARTWORK");f.summaryIcon:SetSize(14,14);f.summaryIcon:SetPoint("RIGHT",f.sync,"LEFT",-4,0);f.summaryIcon:SetTexture(nativeIcon("hs"));f.summaryIcon:SetTexCoord(.06,.94,.06,.94);f.summaryIcon:Hide()
   header:SetScript("OnEnter",function(self) tooltip(self,R.L("peer").."\n"..(R.chatLocked() and R.L("paused") or R.L("syncOn")).."\n"..R.L("tip_hudHeader")) end)
   header:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-  f.taskBtn=button(f,"",23,20,function() R.openTasks() end);f.taskBtn:SetPoint("TOPRIGHT",-51,-4);f.taskBtn.tipKey="tip_tasks"
+  f.taskBtn=button(f,"",23,20,function() R.openTasks("summons") end);f.taskBtn:SetPoint("TOPRIGHT",-76,-4);f.taskBtn.tipKey="tip_summonQueue"
   local taskIcon=f.taskBtn:CreateTexture(nil,"ARTWORK");taskIcon:SetSize(18,18);taskIcon:SetPoint("CENTER");taskIcon:SetTexture(nativeIcon("summon"));taskIcon:SetTexCoord(.06,.94,.06,.94);f.taskBtn.icon=taskIcon
-  f.gear=button(f,"...",23,20,function() R.toggleOptions() end);f.gear:SetPoint("TOPRIGHT",-26,-4);f.gear.tipKey="tip_settings"
-  f.hideBtn=button(f,"X",20,20,R.hideHUD);f.hideBtn:SetPoint("TOPRIGHT",-4,-4);f.hideBtn.tipKey="tip_toggleHUD"
-  local line=f:CreateTexture(nil,"ARTWORK");line:SetColorTexture(.3,.25,.4,.7);line:SetPoint("TOPLEFT",5,-27);line:SetPoint("TOPRIGHT",-5,-27);line:SetHeight(1)
-  local scroll=CreateFrame("ScrollFrame",nil,f);f.scroll=scroll;scroll:SetPoint("TOPLEFT",5,-30);scroll:SetPoint("BOTTOMRIGHT",-5,5)
+  f.gear=button(f,"...",23,20,function() R.toggleOptions() end);f.gear:SetPoint("TOPRIGHT",-51,-4);f.gear.tipKey="tip_settings"
+  f.pin=button(f,"",23,20,function() R.db.locked=not R.db.locked;R.render();if R.refreshOptions then R.refreshOptions() end end);f.pin:SetPoint("TOPRIGHT",-26,-4)
+  f.pin.parts={};for _,d in ipairs({{12,4,0,4},{4,7,0,0},{2,5,0,-5}}) do local t=f.pin:CreateTexture(nil,"ARTWORK");t:SetSize(d[1],d[2]);t:SetPoint("CENTER",d[3],d[4]);f.pin.parts[#f.pin.parts+1]=t end
+  f.collapseBtn=button(f,"-",20,20,function() R.setHUDCollapsed(not R.db.hudCollapsed) end);f.collapseBtn:SetPoint("TOPRIGHT",-4,-4)
+  local line=f:CreateTexture(nil,"ARTWORK");line:SetColorTexture(.3,.25,.4,.7);line:SetPoint("TOPLEFT",5,-27);line:SetPoint("TOPRIGHT",-5,-27);line:SetHeight(1);f.line=line
+  local scroll=CreateFrame("ScrollFrame",nil,f);f.scroll=scroll;scroll:SetPoint("TOPLEFT",5,-30);scroll:SetPoint("BOTTOMRIGHT",-5,8)
   local child=CreateFrame("Frame",nil,scroll);child:SetSize(W-10,1);scroll:SetScrollChild(child);f.child=child;f.rows={}
   scroll:EnableMouseWheel(true);scroll:SetScript("OnMouseWheel",function(self,d)
-    local max=math.max(0,child:GetHeight()-self:GetHeight())
-    self:SetVerticalScroll(math.max(0,math.min(max,self:GetVerticalScroll()-d*RH*2)))
+    local max=math.max(0,child:GetHeight()-self:GetHeight());self:SetVerticalScroll(math.max(0,math.min(max,self:GetVerticalScroll()-d*RH*2)))
   end)
-  local panel=CreateFrame("Frame",nil,f);f.compactPanel=panel;panel:SetPoint("TOPLEFT",5,-30);panel:SetPoint("BOTTOMRIGHT",-5,5);f.tiles={};f.tilePage=1;panel:Hide()
-  panel:EnableMouseWheel(true);panel:SetScript("OnMouseWheel",function(_,d)
-    local count=f.tilePages or 1;if count>1 then f.tilePage=((f.tilePage-1-d)%count)+1;R.render() end
+  f.grip=CreateFrame("Button",nil,f);f.grip:SetSize(16,16);f.grip:SetPoint("BOTTOMRIGHT",-1,1);f.grip:SetFrameLevel((R.safe(f.GetFrameLevel,f) or 1)+5);f.grip:EnableMouse(true);f.grip:RegisterForDrag("LeftButton")
+  for i=1,3 do local t=f.grip:CreateTexture(nil,"OVERLAY");t:SetSize(2,2+i*3);t:SetPoint("BOTTOMRIGHT",-2-(i-1)*3,2);t:SetColorTexture(.76,.62,.97,.8) end
+  f.grip:SetScript("OnEnter",function(self) tooltip(self,R.L("hudResize")) end);f.grip:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+  f.grip:SetScript("OnDragStart",function() if not R.db.hudCollapsed then f.resizing=true;f:StartSizing("BOTTOMRIGHT") end end)
+  f.grip:SetScript("OnDragStop",function()
+    if not f.resizing then return end
+    f:StopMovingOrSizing();f.resizing=false
+    R.db.hudWidth=clamp(math.floor(f:GetWidth()+.5),W,480);R.db.hudRows=clamp(math.floor((f:GetHeight()-PAD_H)/RH+.5),5,25)
+    R.savePosition();R.position();R.render()
   end)
-  R.position(); f:Hide()
-end
-local TILEW,TILEH=52,45
-local function tile(parent)
-  local b=CreateFrame("Button",nil,parent,"BackdropTemplate");b:SetSize(TILEW-4,TILEH-3);bg(b,.5)
-  b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetSize(22,22);b.icon:SetPoint("TOP",0,-3);b.icon:SetTexCoord(.07,.93,.07,.93)
-  b.label=font(b,10);b.label:SetPoint("TOPLEFT",1,-25);b.label:SetPoint("BOTTOMRIGHT",-1,2);b.label:SetJustifyH("CENTER");b.label:SetWordWrap(false)
-  b:SetScript("OnEnter",function(self) buttonBorder(self,true);tooltip(self,self.tip) end)
-  b:SetScript("OnLeave",function(self) buttonBorder(self,false);if GameTooltip then GameTooltip:Hide() end end)
-  b:SetScript("OnClick",function(self) if self.action then self.action() end end)
-  return b
-end
-local function renderTiles(f,view)
-  local per=#view>10 and 9 or 10;local pages=math.max(1,math.ceil(#view/per));f.tilePages=pages
-  f.tilePage=math.max(1,math.min(pages,f.tilePage or 1));local visible={}
-  for i=(f.tilePage-1)*per+1,math.min(f.tilePage*per,#view) do visible[#visible+1]=view[i] end
-  if pages>1 then visible[#visible+1]={left=R.L("taskOpen"),right=string.format("%d/%d >",f.tilePage,pages),ico=nil,tip=R.L("tip_compactHUD"),action=function() f.tilePage=f.tilePage%pages+1;R.render() end} end
-  for i,r in ipairs(visible) do
-    local b=f.tiles[i] or tile(f.compactPanel);f.tiles[i]=b
-    b:ClearAllPoints();b:SetPoint("TOPLEFT",((i-1)%5)*TILEW+2,-math.floor((i-1)/5)*TILEH)
-    local summary=r.tileText or (r.right or ""):gsub("  +"," ")
-    b.label:SetText(summary);textColor(b.label,r.rightColor or COL.white)
-    if r.ico then b.icon:SetTexture(r.ico);b.icon:Show() else b.icon:Hide() end
-    b.tip=(r.left or "")..((r.right or "")~="" and ": "..r.right or "")..(r.tip and "\n"..r.tip or "");b.action=r.action;b:Show()
-  end
-  for i=#visible+1,#f.tiles do f.tiles[i]:Hide() end
-  f.scroll:Hide();f.compactPanel:Show();f:SetHeight(35+math.max(1,math.ceil(#visible/5))*TILEH)
+  R.position();f:Hide()
 end
 function R.render()
   if not R.hud or not R.db then return end
-  local f=R.hud;local d=R.db
-  local allowed=R.hudAllowed()
-  if not R.demo and not allowed and not (R.tasks and R.tasks:IsShown()) then
-    f:Hide();if R.refreshHUDStatus then R.refreshHUDStatus() end;return
+  local f=R.hud;local d=R.db;local allowed=R.hudAllowed()
+  if not R.demo and not allowed and not (R.tasks and R.tasks:IsShown()) then f:Hide();if R.refreshHUDStatus then R.refreshHUDStatus() end;return end
+  local model=R.demo and R.previewModel() or R.model;local now=R.now()
+  local coord
+  if R.tasks and R.tasks:IsShown() then coord=coordView(model,now);R.refreshTasks(model,now,coord,readyView(model,now,coord)) end
+  if not R.demo and not allowed then f:Hide();if R.refreshHUDStatus then R.refreshHUDStatus() end;return end
+  if f.resizing then return end
+  local view,v=R.makeRows(model,now,coord)
+  f:SetWidth(d.hudWidth or W);f.child:SetWidth((d.hudWidth or W)-10)
+  setPin(f);f.collapseBtn.label:SetText(d.hudCollapsed and "+" or "-");f.collapseBtn.tipKey=d.hudCollapsed and "hudExpand" or "hudCollapse"
+  if d.hudCollapsed then
+    f.summaryIcon:Hide();f.sync:SetText("")
+    if d.showMissing then
+      f.summaryIcon:SetTexture(nativeIcon("hs"));f.sync:SetText(hsSummary(v));textColor(f.sync,#v.missing>0 and COL.red or COL.dim);f.summaryIcon:Show()
+    elseif d.showSummons then
+      for _,r in ipairs(view) do if r.header and r.section=="summonExpanded" then f.summaryIcon:SetTexture(nativeIcon("summon"));f.sync:SetText(r.right);textColor(f.sync,r.rightColor);f.summaryIcon:Show();break end end
+    end
+    f.line:Hide();f.scroll:Hide();f.grip:Hide();f:SetHeight(HEADER_H);f:Show()
+    if R.refreshHUDStatus then R.refreshHUDStatus() end;return
   end
-  local model=R.demo and R.previewModel() or R.model
-  local now=R.now();local coord=coordView(model,now);local ready=readyView(model,now,coord)
-  if R.tasks and R.tasks:IsShown() then R.refreshTasks(model,now,coord,ready) end
-  if not R.demo and not allowed then
-    f:Hide();if R.refreshHUDStatus then R.refreshHUDStatus() end;return
-  end
-  local combat=not R.demo and (R.inCombat and R.inCombat() or R.safe(InCombatLockdown)==true)
-  local expand=ready and ready.active and d.showReadiness and d.readyExpand and R.hudAutomatic()
-  local compact=combat and d.compactCombat and not expand
-  f.compact=not not compact
-  local view,v=R.makeRows(model,now,compact,coord,ready)
-  f.sync:SetText(R.demo and R.L("preview") or string.format("%d/%d%s",v.lockReports,v.lockCount,R.chatLocked() and "  ~" or ""))
-  textColor(f.sync,R.chatLocked() and COL.gold or COL.green)
-  if compact then
-    renderTiles(f,view);f:Show();if R.refreshHUDStatus then R.refreshHUDStatus() end;return
-  end
-  f.compactPanel:Hide();f.scroll:Show();f.tilePage=1
+  f.summaryIcon:Hide();f.sync:SetText(R.demo and R.L("preview") or "");textColor(f.sync,COL.green)
+  f.line:Show();f.scroll:Show();f.grip:Show()
   for i,r in ipairs(view) do
     local b=f.rows[i] or row(f.child);f.rows[i]=b
     b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*RH);b:SetPoint("TOPRIGHT",0,-(i-1)*RH)
+    local rw=r.rightWidth or 112
+    b.left:ClearAllPoints();b.left:SetPoint("LEFT",r.header and 25 or 32,0);b.left:SetPoint("RIGHT",b,"RIGHT",-(rw+5),0)
+    b.right:ClearAllPoints();b.right:SetPoint("TOPRIGHT",-4,0);b.right:SetPoint("BOTTOMLEFT",b,"BOTTOMRIGHT",-rw,0)
     b.left:SetText(r.left or "");b.right:SetText(r.right or "");textColor(b.left,r.color);textColor(b.right,r.rightColor)
     if r.ico then b.icon:SetTexture(r.ico);b.icon:Show() else b.icon:Hide() end
     b.tip,b.action=r.tip,r.action;b:Show()
   end
   for i=#view+1,#f.rows do f.rows[i]:Hide() end
-  f.child:SetHeight(math.max(1,#view*RH));f:SetHeight(35+math.max(1,math.min(MAX_ROWS,#view))*RH)
-  f.scroll:SetVerticalScroll(math.min(f.scroll:GetVerticalScroll(),math.max(0,(#view-MAX_ROWS)*RH)))
-  f:Show()
-  if R.refreshHUDStatus then R.refreshHUDStatus() end
+  local maxRows=d.hudRows or MAX_ROWS
+  f.child:SetHeight(math.max(1,#view*RH));f:SetHeight(PAD_H+math.max(1,math.min(maxRows,#view))*RH)
+  f.scroll:SetVerticalScroll(math.min(f.scroll:GetVerticalScroll(),math.max(0,(#view-maxRows)*RH)))
+  f:Show();if R.refreshHUDStatus then R.refreshHUDStatus() end
 end
 -- Each page has a focused set of controls; no long undifferentiated list.
 local sections={
-  {id="hs",key="sectionHS",iconKey="hs",checks={"showMissing","showUnknown","unknownExpanded","showReady","showHSCD","parseHSChat","myOnlyHS","prioritizeRoles"}},
+  {id="hs",key="sectionHS",iconKey="hs",checks={"showMissing","showUnknown"}},
   {id="ss",key="sectionSS",iconKey="ss",checks={"showSS","showSSCD"}},
-  {id="stock",key="sectionStock",iconKey="shard",checks={"showStock","stockExpanded","stockShards","stockHS","stockSS"}},
-  {id="curses",key="sectionCurses",iconKey="curse",checks={"showCurses","curseExpanded","noCurseDuty"}},
-  {id="coord",key="sectionCoord",iconKey="summon",checks={"showSummons","showHSAssignments","showSSPlans","parseSummonChat","showPortal","showUtility"}},
-  {id="ready",key="sectionReady",iconKey="ready",checks={"showReadiness","readyExpand","afterWipe","showBudget","showPet","expectSacrifice","showSessionStats"}},
-  {id="display",key="sectionDisplay",checks={"showSolo","showParty","showRaid","showNonWarlock","locked","compactCombat","showMyTasks"}},
+  {id="stock",key="sectionStock",iconKey="shard",checks={"showStock"}},
+  {id="curses",key="sectionCurses",iconKey="curse",checks={"showCurses","noCurseDuty"}},
+  {id="coord",key="sectionCoord",iconKey="summon",checks={"showSummons","parseSummonChat"}},
+  {id="ready",key="sectionReady",iconKey="ready",checks={"showReadiness","afterWipe","showBudget","showPet","expectSacrifice","showSessionStats"}},
+  {id="visibility",key="sectionVisibility",checks={"showSolo","showParty","showRaid","showNonWarlock"}},
+  {id="display",key="sectionDisplay",checks={"locked"}},
   {id="sync",key="sectionSync",checks={"share"}},
 }
 R.optionSections=sections
@@ -594,7 +419,7 @@ function R.refreshHUDStatus()
   local f=R.options;if not f or not f.hudStatus or not f.toggle then return end
   local status=hudStatus();local shown=status=="hudVisible" or status=="hudManualVisible" or status=="preview"
   f.hudStatus:SetText(R.L(status));textColor(f.hudStatus,shown and COL.green or COL.gold)
-  f.toggle.label:SetText(R.L(shown and "hide" or "showHUD"))
+  f.toggle.label:SetText(R.L(shown and (R.db.hudCollapsed and "hudExpand" or "hudCollapse") or "showHUD"))
   if f.syncStatus then
     f.syncStatus:SetText(R.L(not R.db.share and "syncOff" or R.chatLocked() and "paused" or "syncOn"))
     textColor(f.syncStatus,(R.db.share and not R.chatLocked()) and COL.green or COL.gold)
@@ -613,7 +438,7 @@ end
 function R.createOptions()
   if R.options then return end
   local f=CreateFrame("Frame","RaidLockOptions",UIParent,"BackdropTemplate");R.options=f
-  bg(f);f:SetSize(660,500);f:SetPoint("CENTER");f:SetFrameStrata("DIALOG");f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
+  bg(f,1);f:SetSize(660,500);f:SetPoint("CENTER");f:SetFrameStrata("DIALOG");f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
   local drag=CreateFrame("Frame",nil,f);drag:SetPoint("TOPLEFT",7,-4);drag:SetPoint("TOPRIGHT",-40,-4);drag:SetHeight(29)
   drag:EnableMouse(true);drag:RegisterForDrag("LeftButton");drag:SetScript("OnDragStart",function() f:StartMoving() end);drag:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
   f.title=font(drag,16);f.title:SetPoint("LEFT",5,0);textColor(f.title,COL.purple)
@@ -622,7 +447,7 @@ function R.createOptions()
   f.checks={};f.pages={};f.tabs={};f.curseButtons={};f.selected="hs"
   for i,s in ipairs(sections) do
     local id=s.id
-    local tab=button(f,"",162,32,function() R.selectOptionSection(id) end);tab:SetPoint("TOPLEFT",14,-64-(i-1)*38)
+    local tab=button(f,"",162,32,function() R.selectOptionSection(id) end);tab:SetPoint("TOPLEFT",14,-64-(i-1)*34)
     if s.iconKey then addIcon(tab,nativeIcon(s.iconKey),20) else tab.label:SetJustifyH("LEFT");tab.label:SetPoint("TOPLEFT",10,-1) end
     f.tabs[id]=tab
     local p=CreateFrame("Frame",nil,f,"BackdropTemplate");bg(p,.38);p:SetSize(460,380);p:SetPoint("TOPLEFT",186,-64);f.pages[id]=p
@@ -637,13 +462,14 @@ function R.createOptions()
   local p=f.pages.display
   f.lang=button(p,"",436,27,function()
     local l=R.db.language;R.db.language=l=="auto" and "en" or l=="en" and "ru" or "auto";R.refreshOptions();R.render()
-  end);f.lang:SetPoint("TOPLEFT",12,-253);f.lang.tipKey="tip_language";f.lang.label:SetJustifyH("LEFT");f.lang.label:SetPoint("TOPLEFT",8,-1)
-  f.scaleLabel=font(p,12);f.scaleLabel:SetPoint("TOPLEFT",16,-290)
-  f.scaleMinus=button(p,"-",30,27,function() R.db.scale=math.max(.65,R.db.scale-.1);R.position();R.render();R.refreshOptions() end);f.scaleMinus:SetPoint("TOPRIGHT",-48,-284);f.scaleMinus.tipKey="tip_scale"
-  f.scalePlus=button(p,"+",30,27,function() R.db.scale=math.min(1.6,R.db.scale+.1);R.position();R.render();R.refreshOptions() end);f.scalePlus:SetPoint("TOPRIGHT",-12,-284);f.scalePlus.tipKey="tip_scale"
-  f.reset=button(p,"",214,27,R.resetHUD);f.reset:SetPoint("TOPLEFT",12,-315);f.reset.tipKey="tip_reset"
-  f.minimapReset=button(p,"",214,27,function() R.db.minimapAngle=R.defaults.minimapAngle;R.positionMinimap() end);f.minimapReset:SetPoint("TOPLEFT",234,-315);f.minimapReset.tipKey="tip_minimapReset"
-  f.autoVisibility=button(p,"",436,27,R.resetAutomaticHUD);f.autoVisibility:SetPoint("TOPLEFT",12,-347);f.autoVisibility.tipKey="tip_useAutoVisibility"
+  end);f.lang:SetPoint("TOPLEFT",12,-82);f.lang.tipKey="tip_language";f.lang.label:SetJustifyH("LEFT");f.lang.label:SetPoint("TOPLEFT",8,-1)
+  f.scaleLabel=font(p,12);f.scaleLabel:SetPoint("TOPLEFT",16,-119)
+  f.scaleMinus=button(p,"-",30,27,function() R.db.scale=math.max(.65,R.db.scale-.1);R.position();R.render();R.refreshOptions() end);f.scaleMinus:SetPoint("TOPRIGHT",-48,-113);f.scaleMinus.tipKey="tip_scale"
+  f.scalePlus=button(p,"+",30,27,function() R.db.scale=math.min(1.6,R.db.scale+.1);R.position();R.render();R.refreshOptions() end);f.scalePlus:SetPoint("TOPRIGHT",-12,-113);f.scalePlus.tipKey="tip_scale"
+  f.reset=button(p,"",214,27,R.resetHUD);f.reset:SetPoint("TOPLEFT",12,-145);f.reset.tipKey="tip_reset"
+  f.minimapReset=button(p,"",214,27,function() R.db.minimapAngle=R.defaults.minimapAngle;R.positionMinimap() end);f.minimapReset:SetPoint("TOPLEFT",234,-145);f.minimapReset.tipKey="tip_minimapReset"
+  p=f.pages.visibility
+  f.autoVisibility=button(p,"",436,27,R.resetAutomaticHUD);f.autoVisibility:SetPoint("TOPLEFT",12,-174);f.autoVisibility.tipKey="tip_useAutoVisibility"
 
   p=f.pages.curses
   f.curseLabel=font(p,12);f.curseLabel:SetPoint("TOPLEFT",12,-133);f.curseLabel:SetPoint("TOPRIGHT",-12,-133);f.curseLabel:SetWordWrap(false);textColor(f.curseLabel,COL.purple)
@@ -665,7 +491,20 @@ function R.createOptions()
     addIcon(b,R.curseIcon(id),16);b.tipKey="tip_requiredCurses";f.requireButtons[id]=b;j=j+1
   end end
   p=f.pages.coord
-  f.tasksBtn=button(p,"",436,34,function() f:Hide();R.openTasks() end);f.tasksBtn:SetPoint("TOPLEFT",12,-231);f.tasksBtn.tipKey="tip_tasks";addIcon(f.tasksBtn,nativeIcon("summon"),23)
+  f.summonPhraseLabel=font(p,12);f.summonPhraseLabel:SetPoint("TOPLEFT",12,-108);textColor(f.summonPhraseLabel,COL.purple)
+  local edit=CreateFrame("EditBox",nil,p,"BackdropTemplate");f.summonEdit=edit
+  bg(edit,1);edit:SetSize(436,100);edit:SetPoint("TOPLEFT",12,-128);edit:SetMultiLine(true);edit:SetAutoFocus(false);edit:SetMaxLetters(512);edit:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",11,"");edit:SetTextInsets(7,7,5,5);edit:SetText(R.db.summonKeywords)
+  edit:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+  edit:SetScript("OnEnter",function(self) tooltip(self,R.L("tip_summonKeywords")) end)
+  edit:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+  local function applyPhrases(reset)
+    local value=reset and R.defaults.summonKeywords or R.safe(edit.GetText,edit)
+    if type(value)~="string" or #value>512 or not value:find("[^%s;]") then value=R.defaults.summonKeywords end
+    R.db.summonKeywords=value;edit:SetText(value);edit:ClearFocus()
+  end
+  f.summonApply=button(p,"",214,27,function() applyPhrases(false) end);f.summonApply:SetPoint("TOPLEFT",12,-232);f.summonApply.tipKey="tip_summonKeywords"
+  f.summonDefaults=button(p,"",214,27,function() applyPhrases(true) end);f.summonDefaults:SetPoint("TOPLEFT",234,-232);f.summonDefaults.tipKey="tip_summonKeywords"
+  f.tasksBtn=button(p,"",436,34,function() f:Hide();R.openTasks("summons") end);f.tasksBtn:SetPoint("TOPLEFT",12,-270);f.tasksBtn.tipKey="tip_tasks";addIcon(f.tasksBtn,nativeIcon("summon"),23)
   p=f.pages.ready
   local function valueCycle(key,values,delta)
     local i=1;for j,v in ipairs(values) do if R.db[key]==v then i=j;break end end
@@ -691,8 +530,7 @@ function R.createOptions()
   f.preview=button(f,"",130,27,function() R.demo=not R.demo;R.demoReady=false;R.render();R.refreshOptions() end);f.preview:SetPoint("TOPLEFT",186,-453);f.preview.tipKey="tip_demo"
   f.hudStatus=font(f,11);f.hudStatus:SetPoint("TOPLEFT",326,-457);f.hudStatus:SetPoint("TOPRIGHT",-14,-457);f.hudStatus:SetWordWrap(true)
   f.beta=font(f,10);f.beta:SetPoint("BOTTOMRIGHT",-14,6);textColor(f.beta,COL.dim)
-  -- Settings closure never changes the HUD or preview mode. The X on the HUD,
-  -- the preview control, or slash commands are explicit separate actions.
+  -- Settings closure does not alter HUD visibility, folding, or preview mode.
   if UISpecialFrames then tinsert(UISpecialFrames,"RaidLockOptions") end
   f:Hide();R.selectOptionSection(f.selected)
 end
@@ -732,7 +570,8 @@ function R.refreshOptions()
     b.icon:SetTexture(R.curseIcon(id))
   end
   f.preview.label:SetText(R.L("demo")..(R.demo and " [x]" or ""));f.reset.label:SetText(R.L("reset"));f.minimapReset.label:SetText(R.L("minimapReset"));f.syncBtn.label:SetText(R.L("sync"))
-  f.audit.label:SetText(R.L("iconAudit"));f.tasksBtn.label:SetText(R.L("tasks"));f.autoVisibility.label:SetText(R.L("useAutoVisibility"))
+  f.summonPhraseLabel:SetText(R.L("summonKeywords"));f.summonApply.label:SetText(R.L("summonApply"));f.summonDefaults.label:SetText(R.L("summonDefaults"))
+  f.audit.label:SetText(R.L("iconAudit"));f.tasksBtn.label:SetText(R.L("summonQueue"));f.autoVisibility.label:SetText(R.L("useAutoVisibility"))
   f.reserve.label:SetText(R.L("shardReserve")..": "..tostring(R.db.shardReserve or 0))
   f.pet.label:SetText(R.L("expectPet")..": "..R.L("pet_"..(R.db.expectPet or "any")))
   f.imbue.label:SetText(R.L("expectImbue")..": "..R.L("imbue_"..(R.db.expectImbue or "none")))
@@ -741,7 +580,9 @@ function R.refreshOptions()
 end
 function R.openOptions(section)
   R.createOptions();local f=R.options
+  if R.tasks then R.tasks:Hide() end;if R.iconAudit then R.iconAudit:Hide() end
   if section then R.selectOptionSection(section) end
+  if not f:IsShown() then f.summonEdit:SetText(R.db.summonKeywords) end
   R.refreshOptions();f:Show()
 end
 function R.toggleOptions()
@@ -751,7 +592,7 @@ end
 
 -- Planning cockpit. Each tab has a different small job, but shares the same
 -- selected character. All mutations are explicit clicks on the live roster.
-local taskTabs={{id="assignments",key="HSTasks",icon="hs"},{id="summons",key="summonQueue",icon="summon"},{id="utility",key="taskUtilityTab",icon="pet"},{id="ready",key="sectionReady",icon="ready"}}
+local taskTabs={{id="assignments",key="hudSS",icon="ss"},{id="summons",key="summonQueue",icon="summon"},{id="utility",key="taskUtilityTab",icon="pet"},{id="ready",key="sectionReady",icon="ready"}}
 local function taskModel() return R.demo and R.previewModel() or R.model end
 local function targets(model)
   local t={};for id,m in pairs(model and model.members or {}) do if m.connected~=false then t[#t+1]={id=id,name=m.name or id,class=m.class,subgroup=m.subgroup,role=m.role} end end
@@ -769,12 +610,6 @@ local function chooseTarget(delta)
   local list=f.targets or {};if #list==0 then return end
   local i=1;for j,m in ipairs(list) do if m.id==f.target then i=j;break end end
   f.target=list[(i-1+delta)%#list+1].id;f.notice=nil;R.refreshTasks()
-end
-local function chooseHS(delta)
-  local f=R.tasks;if not f then return end
-  local mode=visibilityContext();local max=mode=="raid" and 8 or 1
-  local group=(f.myHSGroup or 0)+delta;group=group%(max+1)
-  taskAction("setHSGroup",group,true)
 end
 local function createTargetControl(parent,y)
   local left=button(parent,"<",32,28,function() chooseTarget(-1) end);left:SetPoint("TOPLEFT",8,y);left.tipKey="tip_taskTarget"
@@ -821,12 +656,12 @@ end
 function R.createTasks()
   if R.tasks then return end
   local f=CreateFrame("Frame","RaidLockTasks",UIParent,"BackdropTemplate");R.tasks=f
-  bg(f);f:SetSize(540,444);f:SetPoint("CENTER");f:SetFrameStrata("DIALOG");f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
+  bg(f,1);f:SetSize(540,444);f:SetPoint("CENTER");f:SetFrameStrata("DIALOG");f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
   local drag=CreateFrame("Frame",nil,f);drag:SetPoint("TOPLEFT",8,-4);drag:SetPoint("TOPRIGHT",-40,-4);drag:SetHeight(29);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton")
   drag:SetScript("OnDragStart",function() f:StartMoving() end);drag:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
   f.title=font(drag,16);f.title:SetPoint("LEFT",4,0);textColor(f.title,COL.purple)
   f.close=button(f,"X",25,25,function() f:Hide() end);f.close:SetPoint("TOPRIGHT",-7,-7);f.close.tipKey="tip_close"
-  f.tabs={};f.pages={};f.selected="assignments";f.targets={};f.buttons={}
+  f.tabs={};f.pages={};f.selected="summons";f.targets={};f.buttons={}
   for i,tab in ipairs(taskTabs) do
     local id=tab.id;local b=button(f,"",126,32,function() R.selectTaskPage(id) end);b:SetPoint("TOPLEFT",10+(i-1)*132,-40);addIcon(b,nativeIcon(tab.icon),18);b.label:SetWordWrap(true);b.tipKey="tip_taskTabs";f.tabs[id]=b
     local p=CreateFrame("Frame",nil,f,"BackdropTemplate");bg(p,.34);p:SetPoint("TOPLEFT",10,-80);p:SetSize(520,329);p:Hide();f.pages[id]=p
@@ -838,18 +673,9 @@ function R.createTasks()
   end
   taskScroll(p,-80)
   p=f.pages.assignments;p.targetControl=createTargetControl(p,-8)
-  f.hsGroup=taskButton(p,"taskGroups",176,8,-43,function() taskAction("setHSGroup",0,true) end);f.hsGroup.tipKey="tip_taskGroups"
-  f.groupButtons={}
-  for g=1,8 do local group=g
-    local b=button(p,tostring(g),36,28,function() taskAction("toggleHSGroup",group,true) end);b:SetPoint("TOPLEFT",192+(g-1)*39,-43);b.tipKey="tip_taskGroups";f.groupButtons[g]=b
-  end
-  f.buttons.taskSSPlan=taskButton(p,"taskSSPlan",248,8,-77,function() taskAction("setSSTarget",f.target,true) end)
-  f.buttons.taskClearSS=taskButton(p,"taskClearSS",248,264,-77,function() taskAction("setSSTarget",nil,true) end)
-  for i,key in ipairs({"taskHSRequest","taskHSClaim","taskHSRelease","taskHSDone","taskHSCancel"}) do
-    local op=({taskHSRequest="requestHS",taskHSClaim="claimHS",taskHSRelease="releaseHS",taskHSDone="completeHS",taskHSCancel="cancelHS"})[key]
-    local b=taskButton(p,key,96,8+(i-1)*102,-111,function() taskAction(op,f.target,op~="requestHS" and op~="cancelHS") end);b.label:SetWordWrap(true);f.buttons[key]=b
-  end
-  taskScroll(p,-147)
+  f.buttons.taskSSPlan=taskButton(p,"taskSSPlan",248,8,-43,function() taskAction("setSSTarget",f.target,true) end)
+  f.buttons.taskClearSS=taskButton(p,"taskClearSS",248,264,-43,function() taskAction("setSSTarget",nil,true) end)
+  taskScroll(p,-80)
   p=f.pages.utility
   f.portalBtn=taskButton(p,"taskPortalProvider",504,8,-8,function() taskAction("togglePortal",nil,true) end);addIcon(f.portalBtn,nativeIcon("portal"),20)
   f.utilityBtn=taskButton(p,"taskUtility",330,8,-43,function() taskAction("cycleUtility",nil,true) end)
@@ -857,7 +683,7 @@ function R.createTasks()
   taskScroll(p,-80)
   p=f.pages.ready
   f.scanReady=taskButton(p,"taskScanReady",504,8,-8,function() if not R.demo and R.isLock and R.db.showReadiness and R.Ready and R.Ready.startCheck then R.Ready.startCheck(30,true);R.render() end end);taskScroll(p,-44)
-  f.roster=CreateFrame("Frame",nil,f,"BackdropTemplate");bg(f.roster,.98);f.roster:SetPoint("TOPLEFT",10,-80);f.roster:SetSize(520,329)
+  f.roster=CreateFrame("Frame",nil,f,"BackdropTemplate");bg(f.roster,1);f.roster:SetFrameLevel((R.safe(f.GetFrameLevel,f) or 1)+10);f.roster:SetPoint("TOPLEFT",10,-80);f.roster:SetSize(520,329)
   f.roster.back=taskButton(f.roster,"taskRosterClose",504,8,-8,function() f.rosterOpen=false;R.refreshTasks() end);f.roster.back.tipKey="tip_taskRosterAll";taskScroll(f.roster,-44);f.roster:Hide()
   f.noticeText=font(f,11);f.noticeText:SetPoint("TOPLEFT",12,-418);f.noticeText:SetPoint("TOPRIGHT",-12,-418);f.noticeText:SetWordWrap(false);textColor(f.noticeText,COL.gold)
   if UISpecialFrames then tinsert(UISpecialFrames,"RaidLockTasks") end
@@ -878,24 +704,11 @@ function R.refreshTasks(model,now,coord,ready)
   local mode=visibilityContext();local allowed=not R.demo and mode~="solo" and coord~=nil
   local lock=allowed and R.isLock;local queue,claim,invited=nil,nil,nil
   if coord then for _,s in ipairs(coord.summons or {}) do if s.id==f.target then queue=s;claim=s.claimedBy;invited=s.invited;break end end end
-  local hs,hclaim
-  if coord then for _,s in ipairs(coord.hsRequests or {}) do if s.id==f.target then hs=s;hclaim=s.claimedBy;break end end end
   local canRequest=allowed and selected and (R.isLock or selected.id==R.me)
-  local enabled={taskRequest=canRequest and not queue,taskClaim=lock and queue and not claim,taskInvite=lock and queue and claim==R.me and not invited,
+  local enabled={taskRequest=canRequest and not queue,taskClaim=lock and queue and not claim and queue.range~="near",taskInvite=lock and queue and claim==R.me and not invited,
     taskRelease=lock and queue and claim==R.me,taskDone=lock and queue and (not claim or claim==R.me),taskCancel=allowed and queue and (f.target==R.me or lock and (not claim or claim==R.me)),
-    taskSSPlan=lock and selected,taskClearSS=lock and coord.mySSTarget~=nil,
-    taskHSRequest=canRequest and not hs,taskHSClaim=lock and hs and not hclaim,taskHSRelease=lock and hs and hclaim==R.me,
-    taskHSDone=lock and hs and (not hclaim or hclaim==R.me),taskHSCancel=allowed and hs and (f.target==R.me or lock and (not hclaim or hclaim==R.me))}
-  for key,b in pairs(f.buttons) do
-    b.label:SetText(R.L(key));b:SetEnabled(not not enabled[key]);textColor(b.label,enabled[key] and COL.white or COL.dim)
-  end
-  f.myHSGroup=coord and coord.myHSGroup or 0
-  local mask=coord and coord.myHSMask or 0
-  f.hsGroup.label:SetText(R.L("taskGroups")..": "..(mask==0 and R.L("taskAllShort") or table.concat(R.Coord.groups(mask),",")))
-  f.hsGroup.selected=mask==0;buttonBorder(f.hsGroup,false);textColor(f.hsGroup.label,lock and COL.white or COL.dim);f.hsGroup:SetEnabled(not not lock)
-  for g,b in ipairs(f.groupButtons) do
-    b.selected=R.Coord.hasGroup(mask,g);buttonBorder(b,false);b:SetEnabled(not not (lock and (mode=="raid" or g==1)));textColor(b.label,b.selected and COL.green or COL.dim)
-  end
+    taskSSPlan=lock and selected,taskClearSS=lock and coord.mySSTarget~=nil}
+  for key,b in pairs(f.buttons) do b.label:SetText(R.L(key));b:SetEnabled(not not enabled[key]);textColor(b.label,enabled[key] and COL.white or COL.dim) end
   f.portalBtn.label:SetText((coord and coord.myPortal and "[x] " or "[ ] ")..R.L("taskPortalProvider"));f.portalBtn:SetEnabled(not not lock)
   f.utilityBtn.label:SetText(R.L("taskUtility")..": "..R.L("utility_"..(coord and coord.myUtility or "none")));f.utilityBtn:SetEnabled(not not lock)
   f.markBtn.label:SetText(R.L("taskMark")..": "..tostring(coord and coord.myMark or 0));f.markBtn:SetEnabled(not not lock)
@@ -912,53 +725,27 @@ function R.refreshTasks(model,now,coord,ready)
   else f.roster:Hide();if f.pages[f.selected] then f.pages[f.selected]:Show() end end
   if coord then
     for _,q in ipairs(coord.summons or {}) do
-      local status=q.claimedBy and (q.claimName or "?") or R.L("taskOpen")
-      if q.claimedBy==R.me then status=R.L("taskMine") end
-      if q.evidence=="pending" then status=R.L("taskInviteObserved").." "..timer(q.inviteExpires,now)
-      elseif q.evidence=="ended" then status=R.L("taskInviteEnded")
-      elseif q.invited then status=R.L("taskInvited")..": "..status end
-      add(r,q.name,status,classColor(q.class),q.claimedBy and COL.green or COL.gold,nativeIcon("summon"),q.name.."\n"..status,select(q.id))
+      local status,color,tip=summonStatus(q,now)
+      add(r,q.name,status,classColor(q.class),color,nativeIcon("summon"),tip,select(q.id))
     end
   end
   if #r==0 then add(r,R.L("taskNoQueue"),"",COL.dim) end
   fillTasks(f.pages.summons,r)
   r={}
   if coord then
-    add(r,R.L("hsAssignments"),"",COL.purple,COL.dim,nativeIcon("hs"))
-    for _,p in ipairs(coord.hsClaims or {}) do
-      local gs=p.groups or (p.group>0 and {p.group} or {})
-      local group=#gs>0 and R.L("taskGroups").." "..table.concat(gs,", ") or R.L("taskAllGroups")
-      add(r,p.name,(p.conflict and "! " or "")..group,COL.white,p.conflict and COL.gold or COL.dim,nil,group)
-    end
-    if #(coord.hsMissingGroups or {})>0 then add(r,R.L("taskUnassigned"),table.concat(coord.hsMissingGroups,", "),COL.dim,COL.gold,nil,R.L("tip_taskHSGroup")) end
-    if #(coord.hsMine or {})>0 then
-      add(r,R.L("missing").." - "..R.L("taskMine"),tostring(#coord.hsMine),COL.purple,COL.dim,nativeIcon("hs"))
-      for _,p in ipairs(coord.hsMine) do
-        add(r,p.name,p.requestOnly and R.L("hsRequested") or "- HS",classColor(p.class),p.requestOnly and COL.gold or COL.red,nil,roleText(model.members[p.id]),select(p.id))
-      end
-    end
-    if #(coord.hsRequests or {})>0 then
-      add(r,R.L("hsRequests"),tostring(#coord.hsRequests),COL.purple,COL.gold,nativeIcon("hs"),R.L("hsRequestCount"))
-      for _,p in ipairs(coord.hsRequests) do add(r,p.name,p.claimedBy==R.me and R.L("taskMine") or p.claimName or R.L("taskOpen"),classColor(p.class),COL.gold,nil,roleText(p),select(p.id)) end
-    end
     add(r,R.L("ssPlans"),"",COL.purple,COL.dim,nativeIcon("ss"))
     for _,p in ipairs(coord.ssPlans or {}) do
       local status=ssPlanText(p,now)
-      if p.observedStale then status="~ "..status end
+      if p.observedStale then status="-" end
       local summary=(p.conflict and "! " or "")..p.targetName.." / "..status
       local tip=p.name.." -> "..summary..(p.backup and "\n"..R.L("taskSSBackup")..": "..p.backup.name or "")
       add(r,p.name,summary,COL.white,p.conflict and COL.gold or p.status=="own" and COL.green or COL.dim,nativeIcon("ss"),tip,select(p.target))
     end
     if #(coord.ssPlans or {})==0 then add(r,R.L("taskUnassigned"),"",COL.dim) end
-    -- Group overview remains available even when the main HUD shows only personal work.
     local all=M.view(model,now)
-    add(r,R.L("allRaid").." - "..R.L("missing"),tostring(#all.missing),COL.purple,COL.dim,nativeIcon("hs"))
-    for _,m in ipairs(all.missing) do add(r,m.name,"- HS",classColor(m.class),COL.red,nil,R.L("demand"),select(m.id)) end
-    add(r,R.L("unknown"),tostring(#all.unknown)..(f.expandUnknown and " -" or " +"),COL.dim,COL.dim,nil,R.L("noAddon"),function() f.expandUnknown=not f.expandUnknown;R.refreshTasks() end)
-    if f.expandUnknown then for _,m in ipairs(all.unknown) do add(r,m.name,"?",classColor(m.class),COL.dim,nil,R.L("noAddon"),select(m.id)) end end
     add(r,R.L("showSS"),tostring(#all.ss),COL.purple,COL.dim,nativeIcon("ss"))
     for _,m in ipairs(all.ss) do
-      add(r,m.name,(m.stale and "~" or "")..timer(m.aura.expires,now),classColor(m.class),COL.purple,nil,R.L("tip_showSS"),select(m.id))
+      add(r,m.name,(m.stale or not R.demo and R.auraRestricted()) and "-" or timer(m.aura.expires,now),classColor(m.class),COL.purple,nil,R.L("tip_showSS"),select(m.id))
     end
     add(r,R.L("curses"),"",COL.purple,COL.dim,nativeIcon("curse"))
     for _,m in ipairs(all.locks) do local id=m.p and m.p.curse;local plan=coord.plans and coord.plans[m.id]
@@ -985,15 +772,9 @@ function R.refreshTasks(model,now,coord,ready)
       for _,p in ipairs(ready.personal or {}) do if p.status=="ready" then add(r,R.L(p.key),issueText(p.detail),COL.white,personalColor(p.status),p.icon,R.L(p.key).."\n"..issueText(p.detail)) end end
     end
     if R.db.showStock then
-      local all=M.view(model,now);local keys={}
-      for _,k in ipairs({"shards","hs","ss"}) do if R.db[k=="shards" and "stockShards" or k=="hs" and "stockHS" or "stockSS"] then keys[#keys+1]=k end end
-      if #keys>0 then
-        local labels={};for _,k in ipairs(keys) do labels[#labels+1]=R.L(k) end
-        add(r,R.L("stocks"),table.concat(labels," / "),COL.purple,COL.dim,nativeIcon("shard"),R.L("stockHint"))
-        for _,w in ipairs(all.locks) do local values={};for _,k in ipairs(keys) do values[#values+1]=w.p and w.p[k]>=0 and tostring(w.p[k]) or "?" end
-          add(r,w.name,table.concat(values," / "),classColor(w.class),COL.white)
-        end
-      end
+      local all=M.view(model,now)
+      add(r,R.L("hudShards"),"",COL.purple,COL.dim,nativeIcon("shard"))
+      for _,w in ipairs(all.locks) do add(r,w.name,w.p and w.p.shards>=0 and tostring(w.p.shards) or "-",classColor(w.class),COL.white) end
     end
     if R.db.showBudget and ready.budget then
       local b=ready.budget;add(r,R.L("shardBudget"),budgetText(b),COL.purple,b.short and b.short>0 and COL.red or b.unknown and COL.gold or COL.green,nativeIcon("shard"),R.L("tip_shardReserve"))
@@ -1002,7 +783,7 @@ function R.refreshTasks(model,now,coord,ready)
         add(r,R.L("budgetPerLock"),"",COL.purple,COL.dim,nativeIcon("shard"))
         local list={};for _,w in pairs(b.perLock) do list[#list+1]=w end;table.sort(list,function(a,c)return a.name<c.name end)
         for _,w in ipairs(list) do
-          local amount=(w.available and tostring(w.available) or "?").." / "..(w.uncertain and "~" or "")..w.needed
+          local amount=(w.available and tostring(w.available) or "-").." / "..(w.uncertain and "-" or tostring(w.needed))
           add(r,w.name,amount,COL.white,w.short and w.short>0 and COL.red or w.uncertain and COL.gold or COL.dim,nativeIcon("shard"),R.L("budgetHS")..": "..w.hs.."\n"..R.L("budgetSummons")..": "..w.summons.."\n"..R.L("budgetSS")..": "..w.ss.."\n"..R.L("budgetGroupReserve")..": "..w.reserve)
         end
       end
@@ -1016,7 +797,7 @@ function R.refreshTasks(model,now,coord,ready)
 end
 function R.openTasks(page,id)
   visibilityContext();R.createTasks();local f=R.tasks
-  if R.options then R.options:Hide() end
+  if R.options then R.options:Hide() end;if R.iconAudit then R.iconAudit:Hide() end
   if id then f.target=id end
   R.selectTaskPage(page or f.selected);f:Show()
 end
@@ -1027,7 +808,7 @@ local gallery={{key="minimap",label="minimapIcon"},{key="hs",label="sectionHS"},
 function R.openIconAudit()
   local f=R.iconAudit
   if not f then
-    f=CreateFrame("Frame","RaidLockIconAudit",UIParent,"BackdropTemplate");R.iconAudit=f;bg(f);f:SetSize(620,446);f:SetPoint("CENTER");f:SetFrameStrata("DIALOG");f:EnableMouse(true);f:SetMovable(true);f:SetClampedToScreen(true)
+    f=CreateFrame("Frame","RaidLockIconAudit",UIParent,"BackdropTemplate");R.iconAudit=f;bg(f,1);f:SetSize(620,446);f:SetPoint("CENTER");f:SetFrameStrata("DIALOG");f:EnableMouse(true);f:SetMovable(true);f:SetClampedToScreen(true)
     local drag=CreateFrame("Frame",nil,f);drag:SetPoint("TOPLEFT",8,-4);drag:SetPoint("TOPRIGHT",-40,-4);drag:SetHeight(29);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton");drag:SetScript("OnDragStart",function() f:StartMoving() end);drag:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
     f.title=font(drag,16);f.title:SetPoint("LEFT",4,0);textColor(f.title,COL.purple)
     f.close=button(f,"X",25,25,function() f:Hide() end);f.close:SetPoint("TOPRIGHT",-7,-7);f.close.tipKey="tip_close";f.cards={}

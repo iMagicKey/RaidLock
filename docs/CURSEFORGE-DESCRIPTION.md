@@ -1,36 +1,29 @@
 # Raid Lock — your Warlock Raid Assistant
 
-**Summary:** A compact WoW Forever warlock assistant with Healthstones, Soulstones, Shard reserves, Smart HUD, summon queue and synchronized raid assignments.
+**Summary:** A compact WoW Forever warlock assistant with Healthstones, Soulstones, Soul Shards, curse coordination and synchronized summon requests.
 
-Raid Lock helps warlocks keep the raid supplied and coordinated without filling the screen with a roster table. Focus on the players who need attention, prepare for the next pull, then let the HUD shrink into compact native icons in combat.
+Raid Lock helps warlocks keep a raid supplied and coordinated without a full roster table. Independent expandable sections show exactly the information you need; minimize the entire HUD to one strip whenever you like.
 
-**Target:** WoW Forever 1.60.1–1.60.2 (Interface 16001, 16002). **Version:** 0.3.0-beta. No dependencies.
+**Target:** WoW Forever 1.60.1–1.60.2 (Interface 16001, 16002). **Version:** 0.3.1-beta. No dependencies.
 
-## Smart HUD and preparation
-- Compact My Tasks HUD shows prioritized personal work, actual SS, own curse and Shard estimate; switch to the detailed raid HUD anytime.
-- Independent solo, party and raid display rules; temporary manual show/hide and automatic recovery on a new group context.
-- Compact combat icons with hover details; expanded preparation during Ready Check and after a failed boss encounter.
-- Eight categorized settings pages with hover help, movable/scalable HUD and round minimap launcher.
-- Automatic English/Russian client language selection, manual override and preview mode.
+## Compact HUD
+- Confirmed missing Healthstones / total group members, unknowns separate in the tooltip.
+- Soulstone recipients and descending timers; individual warlock Soulstone cooldowns.
+- Individual Soul Shard counts including equipped reagent bags; declared utility curses with native icons.
+- Inline summon queue with active request count, players and claiming warlocks.
+- Click any section to expand/collapse, +/- to fold the window, pin for movement, resize from the lower-right corner. Same HUD layout in combat; unavailable data is a dash.
+- Auto-show rules for solo, party and raid; nine categorized settings pages with hover help; automatic English/Russian client language and native minimap launcher.
 
-## Stones, supplies and curses
-- Confirmed missing Healthstones by default; unknown states separate. Share successful trade estimates and direct inventory reports.
-- Active Soulstone recipients, remaining time and optional cooldowns.
-- Shared Soul Shard reserves (including equipped reagent bag), carried HS/SS and utility curse assignments with duplicate warnings.
-- Native in-client spell and item textures; select curses with official icons and localized names.
-
-## Raid coordination
-- Shared HS and summon queues: explicit requests and claims, invitation/retry/manual completion; recognize exact EN/RU requests such as hs and 123 in readable chat.
-- Multi-select raid subgroups, assigned-role priority, clickable roster picker; planned SS recipients separate from observed caster/expiry, assigned cooldown and backup suggestions.
-- Synchronized Portal of Summoning providers and optional Imp/Blood Pact, Banish, Spell Lock, Devour Magic and Fear duties.
-- Group-scoped requests survive a departing origin; recover short same-roster UI reload snapshots conservatively.
-- Readiness checks flag confirmed missing stones, uncertain data, expiring SS, duplicate assignments and pending summons.
-- Individual Shard estimates and synchronized personal reserves, configurable required-curse plan and explicit no-curse-duty assignment; optional personal demon, Demonic Sacrifice, Firestone/Spellstone readiness and local session statistics.
+## Coordination and preparation
+- Configurable party/raid request phrases (e.g. 123, 123 sum please), exact matches or optional prefix wildcard. Synchronized request, claim, invitation, release and completion; conservative local range evidence after an invite. No automated casting or travel.
+- Separate queue management, planned Soulstone target/observed recipient and caster cooldown, optional portal provider and utility duties.
+- Readiness summary, required-curse checklist, Shard budget and synchronized reserves, optional demon, Demonic Sacrifice, Firestone/Spellstone preparation and local session statistics.
+- Group-scoped work, bounded expiry and conservative same-roster UI reload recovery.
 
 ## Getting started
-Install into Forever's Interface/AddOns, then enable Raid Lock. Use /rl or right-click the minimap icon for settings. Left-click toggles HUD visibility; /rl auto returns to automatic rules. /rl tasks opens raid coordination; /rl ready opens a preparation summary. /rl icons opens the native texture gallery. /rl demo previews sample data; /rl debug provides diagnostics. Ask fellow warlocks to install the same version for new synchronized coordination features.
+Install into Forever's Interface/AddOns, then enable Raid Lock. Use /rl or right-click the minimap for settings; left-click opens a HUD hidden by automatic rules or folds/unfolds the visible HUD. /rl auto restores automatic rules, /rl tasks opens management, /rl ready opens preparation, /rl icons inspects native textures, /rl demo previews sample data and /rl debug gives diagnostics. Ask fellow warlocks to install the same beta.
 
 ## Beta and data accuracy
-Direct inventory reports take priority. Successful trade observations are estimates, not direct remote inventory access; unavailable data stays unknown. Combat restrictions may delay messages and aura/cooldown updates. Coordination tasks are player declarations, not proof of a teleport, cast or aura. Recipient confirmation prompts may be visible through permitted APIs; closing a prompt does not establish arrival. Portal costs are estimates and are added conservatively to summon work. Old peers retain basic RL1 data only. No automatic casting, protected actions, restricted combat-log access or API bypasses. Local mock tests passed; visual and multiplayer verification of this beta in Forever is pending.
+Owner reports take priority. Trade observations estimate issuance rather than remote inventory; missing data stays unknown. Combat may restrict updates and group communication. Claims and prompt reports are not proof of a cast or teleport. Range is local to a warlock; unchecked results remain unknown. No automated gameplay, protected actions, combat-log access or API bypass. Local tests passed; actual visuals, range API and multiplayer verification in Forever are pending.
 
 Open source (MIT): [GitHub](https://github.com/iMagicKey/RaidLock) · [Report an issue](https://github.com/iMagicKey/RaidLock/issues).

@@ -154,12 +154,17 @@ end
 function R.initDB()
   if type(RaidLockDB)~="table" then RaidLockDB={} end
   R.db=RaidLockDB
-  if R.db.schema~=3 then
+  if R.db.schema~=3 and R.db.schema~=4 then
     -- Older builds had one group rule and a persistent hide flag without a minimap launcher.
     -- Preserve the old group choice, but recover a previously hidden HUD once on upgrade.
     if type(R.db.showParty)=="boolean" and type(R.db.showRaid)~="boolean" then R.db.showRaid=R.db.showParty end
     R.db.hidden=nil
     R.db.schema=3
+  end
+  if R.db.schema~=4 then
+    R.db.hudCollapsed=false;R.db.missingExpanded=false;R.db.ssExpanded=false;R.db.ssCDExpanded=false;R.db.stockExpanded=false;R.db.curseExpanded=false;R.db.summonExpanded=false
+    R.db.showSSCD=true;R.db.showHSAssignments=false;R.db.parseHSChat=false;R.db.compactCombat=false;R.db.readyExpand=false;R.db.showMyTasks=false;R.db.stockHS=false;R.db.stockSS=false
+    R.db.schema=4
   end
   for k,v in pairs(R.defaults) do
     if type(R.db[k])~=type(v) then R.db[k]=v end
@@ -167,6 +172,11 @@ function R.initDB()
   R.db.hidden=nil -- manual override is runtime-only
   if R.db.scale~=R.db.scale then R.db.scale=R.defaults.scale end
   R.db.scale=math.max(.65,math.min(1.6,R.db.scale))
+  if R.db.hudWidth~=R.db.hudWidth then R.db.hudWidth=R.defaults.hudWidth end
+  if R.db.hudRows~=R.db.hudRows then R.db.hudRows=R.defaults.hudRows end
+  R.db.hudWidth=math.floor(math.max(270,math.min(480,R.db.hudWidth)))
+  R.db.hudRows=math.floor(math.max(5,math.min(25,R.db.hudRows)))
+  if #R.db.summonKeywords>512 or not R.db.summonKeywords:find("[^%s;]") then R.db.summonKeywords=R.defaults.summonKeywords end
   if R.db.shardReserve~=R.db.shardReserve then R.db.shardReserve=R.defaults.shardReserve end
   R.db.shardReserve=math.floor(math.max(0,math.min(40,R.db.shardReserve)))
   if not ({any=true,none=true,imp=true,voidwalker=true,sayaad=true,felhunter=true,felguard=true})[R.db.expectPet] then R.db.expectPet=R.defaults.expectPet end

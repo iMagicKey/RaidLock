@@ -1,5 +1,5 @@
 local _, R = ...
-R.version = "0.3.0-beta"
+R.version = "0.3.1-beta"
 R.protocol = "RL1"
 R.prefix = "RaidLock1"
 R.peerTTL, R.tradeTTL, R.auraFresh = 100, 900, 20
@@ -71,16 +71,16 @@ R.curses = {
 }
 R.curseByID = {}; for _,c in ipairs(R.curses) do R.curseByID[c.id] = c end
 R.defaults = {
-  language="auto", scale=1, locked=false, showParty=true, showSolo=false, showRaid=true, minimapAngle=225,
-  compactCombat=true, showReadiness=true, readyExpand=true, afterWipe=true,
-  showBudget=true, shardReserve=3, showSummons=true, showHSAssignments=true, showSSPlans=true,
-  parseSummonChat=true, parseHSChat=true, prioritizeRoles=true, showMyTasks=true, myOnlyHS=true,
+  language="auto", scale=1, locked=false, hudWidth=270, hudRows=12, hudCollapsed=false, missingExpanded=false, ssExpanded=false, ssCDExpanded=false, summonExpanded=false, summonKeywords="123; summ; sum; summon; port; summon me; summon please; summon pls; summ pls; sum pls; sum please; 123 pls; 123 *; port pls; port please; сум; суммон; саммон; сумон; самон; призыв; призови; суммон плиз; саммон плиз; суммон пожалуйста; суммон меня; саммон меня; порт; порт плиз; сумон плиз; сум плиз", showParty=true, showSolo=false, showRaid=true, minimapAngle=225,
+  compactCombat=false, showReadiness=true, readyExpand=false, afterWipe=true,
+  showBudget=true, shardReserve=3, showSummons=true, showHSAssignments=false, showSSPlans=true,
+  parseSummonChat=true, parseHSChat=false, prioritizeRoles=true, showMyTasks=false, myOnlyHS=false,
   showPortal=true, showUtility=false, noCurseDuty=false,
   requireElements=true, requireRecklessness=false, requireWeakness=false, requireTongues=false, requireExhaustion=false,
   showPet=false, expectPet="any", expectSacrifice=false, expectImbue="none", showSessionStats=false,
   showMissing=true, showUnknown=true, unknownExpanded=false, showReady=false,
-  showHSCD=false, showSS=true, showSSCD=false, showStock=true, stockExpanded=false,
-  stockShards=true, stockHS=true, stockSS=true, showCurses=true, curseExpanded=true,
+  showHSCD=false, showSS=true, showSSCD=true, showStock=true, stockExpanded=false,
+  stockShards=true, stockHS=false, stockSS=false, showCurses=true, curseExpanded=false,
   showNonWarlock=false, share=true, curse="none", point="TOPLEFT", x=30, y=-180,
 }
 local en = {
@@ -144,7 +144,7 @@ local extraEN={
   tip_unknownExpanded="Expand the unknown count into individual player names.",
   tip_showReady="List players with confirmed or estimated Healthstones. Off by default to keep the HUD compact.",
   tip_showHSCD="Show reported Healthstone cooldowns as separate timers, if known. Does not change the missing-stone list.",
-  tip_showSS="Show recipients of visible active Soulstones and their remaining time. A ~ marks a last-known observation.",
+  tip_showSS="Show recipients of visible active Soulstones and their remaining time. Unavailable observations use a dash.",
   tip_showSSCD="Show available Soulstone cooldown reports from warlocks using Raid Lock.",
   tip_showStock="Show combined fresh reports of warlock supplies. Click the stock row to expand.",
   tip_stockExpanded="List supply counts by individual warlock. Unknown counts are shown as ?.",
@@ -182,7 +182,7 @@ local extraRU={
   tip_unknownExpanded="Разворачивает счётчик неизвестных состояний в список имён игроков.",
   tip_showReady="Показывает игроков с подтверждённым или предположительно выданным камнем. Выключено по умолчанию для компактности.",
   tip_showHSCD="Показывает известные таймеры КД камней здоровья отдельными строками. Не меняет список игроков без камней.",
-  tip_showSS="Показывает игроков с видимым активным камнем души и оставшееся время. ~ означает последние известные данные.",
+  tip_showSS="Показывает игроков с видимым активным камнем души и оставшееся время. Недоступные сведения обозначаются прочерком.",
   tip_showSSCD="Показывает доступные отчёты о КД камней души у варлоков с Raid Lock.",
   tip_showStock="Показывает суммарные запасы по свежим отчётам варлоков. Нажмите на строку запасов для деталей.",
   tip_stockExpanded="Разворачивает запасы по отдельным варлокам. Неизвестные значения отображаются знаком ?.",
@@ -238,7 +238,7 @@ local featureLocales={
   tip_expectSacrifice={"Remind you if the configured Demonic Sacrifice buff is verifiably absent. Enable only for a suitable build.","Напоминает, если подтверждено отсутствие эффекта Жертвоприношения. Включайте только для подходящей специализации."},
   tip_showSessionStats={"Show local-session net observed shard changes, completed HS trades, successful SS cast reports and manually declared summon completions.","Показывает за сессию наблюдаемые изменения запаса осколков, завершённые трейды HS, успешные применения SS и вручную отмеченные саммоны."},
   tip_compactCombat={"Collapse the HUD to icons and essential counts during combat. Previously observed data may be stale.","Сворачивает HUD до иконок и важных счётчиков в бою. Последние известные данные могут устареть."},
-  tip_showSummons={"Show the synchronized summon-request queue. Requests and completion are declarations, not proof of travel.","Показывает общую очередь запросов саммона. Запрос и завершение отмечаются вручную, это не подтверждение перемещения."},
+  tip_showSummons={"Show the synchronized summon queue in the main HUD. A request can be claimed manually; arrival is checked only when reliable range data is available.","Показывает общую очередь саммонов в HUD. Запрос можно взять вручную; прибытие проверяется только при достоверных данных о дистанции."},
   tip_showHSAssignments={"Show self-selected subgroup responsibilities and overlaps; this never trades or creates items automatically.","Показывает самостоятельно выбранные группы ответственности и пересечения. Не создаёт и не передаёт предметы автоматически."},
   tip_showSSPlans={"Show self-selected target plans separately from observed active Soulstones.","Показывает выбранные планы SS отдельно от фактически наблюдаемых активных камней."},
   tip_parseSummonChat={"Add unambiguous English or Russian summon requests from current roster members while readable. No automatic chat messages or casting.","Добавляет однозначные запросы саммона на русском или английском от участников группы, если чат доступен. Без автосообщений и автокаста."},
@@ -414,6 +414,30 @@ local newLocales={
 }
 for k,v in pairs(newLocales) do en[k],ru[k]=v[1],v[2] end
 R.requiredCurseKeys={elements="requireElements",recklessness="requireRecklessness",weakness="requireWeakness",tongues="requireTongues",exhaustion="requireExhaustion"}
+local accordionLocales={
+  hudMissing={"No Healthstone","Без камня здоровья"},hudSS={"Soulstone","Камень души"},hudSSCD={"Soulstone cooldown","Камень души: кулдаун"},
+  hudShards={"Soul Shards","Осколки души"},hudCurses={"Curses","Проклятия"},hudUnknownCD={"Unknown","Неизвестен"},
+  hudUnavailable={"No verified information","Нет подтверждённых данных"},hudSectionToggle={"Click to expand or collapse this section.","Нажмите, чтобы развернуть или свернуть раздел."},
+  hudMissingTip={"Confirmed missing Healthstones / total group members. Unknown and trade estimates are not counted as missing.","Подтверждённое отсутствие камня здоровья / весь состав группы. Неизвестные данные и выданные камни не считаются отсутствующими."},
+  hudCollapse={"Collapse HUD","Свернуть панель"},hudExpand={"Expand HUD","Развернуть панель"},hudPin={"Pin position","Закрепить положение"},hudUnpin={"Unpin position","Открепить положение"},
+  hudResize={"Drag to resize the HUD width and maximum visible rows.","Потяните, чтобы изменить ширину и максимальную высоту панели."},
+  sectionVisibility={"Automatic visibility","Автопоказ панели"},
+  sectionDisplay={"Appearance","Внешний вид"},sectionStock={"Soul Shards","Осколки души"},
+  showMissing={"Show no Healthstone","Показывать раздел без камня здоровья"},showUnknown={"Unknown names in tooltip","Имена неизвестных в подсказке"},
+  showSS={"Show Soulstone","Показывать раздел камня души"},showSSCD={"Show Soulstone cooldown","Показывать кулдаун камня души"},showStock={"Show Soul Shards","Показывать осколки души"},
+  tip_showSS={"Show confirmed recipients and timers; unavailable data is shown as a dash.","Показывает подтверждённых получателей и таймеры; недоступные данные обозначаются прочерком."},
+  tip_showStock={"Show each warlock's reported Soul Shards. Click the header to expand.","Показывает число осколков у каждого варлока. Нажмите заголовок для раскрытия."},
+  tip_showUnknown={"List unknown players only in the Healthstone tooltip, never as missing.","Имена неизвестных только в подсказке камней здоровья, не в списке отсутствующих."},
+  tip_toggleHUD={"Show the HUD if hidden by visibility rules, otherwise fold or unfold it.","Показывает HUD, если он скрыт правилом автопоказа; иначе сворачивает или разворачивает."},
+  minimapHint={"Left-click: show / fold / unfold HUD. Right-click: settings. Drag: move icon.","ЛКМ: показать / свернуть / развернуть HUD. ПКМ: настройки. Перетаскивание: переместить значок."},
+  tip_reset={"Reset HUD position and size; visibility rules are unchanged.","Сбрасывает позицию и размер панели; правила автопоказа не меняются."},
+  tip_summonQueue={"Open summon queue management.","Открывает управление очередью саммонов."},
+  hudInvited={"Invited","Приглашён"},hudVerifyArrival={"Verify arrival","Проверить"},
+  hudSummons={"Summon queue","Очередь саммонов"},tip_hudSummons={"Active requests. Click to expand; click a player to manage their request. A warlock name means that warlock has claimed it.","Активные запросы. Нажмите для раскрытия; нажмите имя для управления запросом. Имя варлока означает, что он взял запрос."},
+  summonKeywords={"Summon request phrases","Фразы запроса саммона"},tip_summonKeywords={"Separate exact phrases with semicolons or new lines. Use a final space and * for a prefix, e.g. 123 *. Case and extra whitespace are ignored.","Разделяйте точные фразы точкой с запятой или новой строкой. Пробел и * в конце обозначают начало фразы, например 123 *. Регистр и лишние пробелы не учитываются."},
+  summonApply={"Apply phrases","Применить фразы"},summonDefaults={"Reset phrases","Фразы по умолчанию"},summonNear={"Nearby","Рядом"},summonFar={"Out of range","Вне радиуса"},summonUnknown={"Range unknown","Дистанция неизвестна"},summonWaiting={"Waiting","Ожидает"},summonInProgress={"Summoning","Самонит"},
+}
+for k,v in pairs(accordionLocales) do en[k],ru[k]=v[1],v[2] end
 R.locales = {en=en, ru=ru}
 function R.lang()
   local v = R.db and R.db.language

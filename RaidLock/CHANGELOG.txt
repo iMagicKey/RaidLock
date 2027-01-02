@@ -1,3 +1,11 @@
+0.3.1-beta — 2027-01-02
+- Replaced My Tasks and combat tiles with six compact independently collapsible HUD sections: missing Healthstones (confirmed / entire group), Soulstone timers, Soulstone cooldown, Soul Shards, Curses and Summon queue.
+- Minimize to one strip with +/-; pin/unpin header dragging and resize from the lower-right corner. Solo/party/raid auto-visibility preferences are separate; defaults hide solo and show in groups.
+- Keep the same HUD presentation in combat; unavailable timers and counts are dashes, not stale markers. Show only shard counts per warlock and omit Healthstone assignment/reserve headings from the HUD.
+- Integrated the active summon count and requests into the main HUD; optional group-chat keywords, exact phrases and trailing wildcard, claim and status synchronization, local checked-range arrival handling after a declared invitation. Keep the existing management button.
+- Nine localized settings sections, native icons, mutually exclusive opaque dialogs and migration from earlier saved variables.
+- Basic and extended RL1 messages remain compatible; use this beta on all participating warlocks for consistent HUD behavior. Actual Forever visuals, range APIs and multiplayer need live testing.
+
 0.3.0-beta — 2027-01-01
 - My Tasks HUD: personal prioritized HS work, actual SS, own curse and shard budget; configurable detailed raid view remains available.
 - Multi-subgroup HS responsibilities and deterministic assignment; explicit HS request/claim/release/close, exact EN/RU chat detection, role priority.

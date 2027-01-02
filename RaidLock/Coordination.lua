@@ -70,7 +70,7 @@ local function xsend(e)
 end
 
 function C.reset()
-  C.queue,C.hsQueue,C.plans,C.incoming={},{},{},{}
+  C.queue,C.hsQueue,C.plans,C.incoming={},{},{},{};C.nearChecks={}
   C.resume=nil
   C.myHSGroup,C.myHSMask,C.mySSTarget=0,0,nil
   C.myPortal,C.myUtility,C.myMark=false,"none",0
@@ -276,8 +276,9 @@ local function ownPlan(now)
   return e
 end
 function C.resync(force)
-  ensure();if C.resume or not sharing() or not activeMember(R.me) then return end
-  local now=R.now();C.prune(now)
+  ensure();if C.resume or not activeMember(R.me) then return end
+  local now=R.now();C.prune(now);if C.checkArrivals then C.checkArrivals(now) end
+  if not sharing() then return end
   if isWarlock(R.me) and (force or not C.lastHeartbeat or now-C.lastHeartbeat>=HEARTBEAT) then
     local e=ownPlan(now)
     applyX(R.me,e,now);xsend(e);C.lastHeartbeat=now
@@ -326,7 +327,7 @@ end
 function C.claim(target,kind)
   ensure();if not R.clean(target) or not activeMember(target) or not isWarlock(R.me) then return false end
   local now=R.now();local t,owner=liveEntry(bucket(kind)[target],now)
-  if not t or owner then return false end
+  if not t or owner or (kind~="J" and C.summonRange and C.summonRange(target)=="near") then return false end
   return localQ(target,"C",now,nil,kind)
 end
 function C.release(target,kind)
@@ -360,6 +361,23 @@ local function close(target,completed,kind)
 end
 function C.complete(target) return close(target,true) end
 function C.cancel(target) return close(target,false) end
+-- The claiming warlock may declare completion after two separated positive
+-- observations after the invitation. Do not remove unclaimed tasks globally
+-- merely because one of several warlocks happens to stand near the target.
+function C.checkArrivals(now)
+  ensure();now=now or R.now()
+  if not R.isLock or not grouped() then return end
+  C.nearChecks=C.nearChecks or {}
+  for target,s in pairs(C.queue) do
+    local t,owner,invited=liveEntry(s,now)
+    local prior=C.nearChecks[target]
+    if t and owner==R.me and invited and C.summonRange(target)=="near" then
+      if prior and prior.request==t and now-prior.at>=2 then C.complete(target);C.nearChecks[target]=nil
+      elseif not prior or prior.request~=t then C.nearChecks[target]={request=t,at=now} end
+    else C.nearChecks[target]=nil end
+  end
+  for target in pairs(C.nearChecks) do if not C.queue[target] then C.nearChecks[target]=nil end end
+end
 function C.requestHS(target) return C.request(target,"J") end
 function C.claimHS(target) return C.claim(target,"J") end
 function C.releaseHS(target) return C.release(target,"J") end
@@ -383,13 +401,6 @@ end
 
 -- Exact requests, including common polite forms. Never interpret incidental
 -- conversation containing "summon", and never scan secret/restricted messages.
-local requests={}
-for _,s in ipairs({
-  "123","summ","sum","summon","port","summon me","summon please","summon pls",
-  "summ pls","123 pls","port pls","port please","сум","суммон","саммон","сумон",
-  "призыв","призови","суммон плиз","саммон плиз","суммон пожалуйста","123 плиз",
-  "суммон меня","саммон меня","порт","порт плиз","сумон плиз","сум плиз",
-}) do requests[s]=true end
 local hsRequests={["hs"]=true,["hs pls"]=true,["hs please"]=true,["healthstone"]=true,["healthstone pls"]=true,["хс"]=true,["хс плиз"]=true,["нужен хс"]=true,["камень здоровья"]=true}
 local upper="АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
 local lower="абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
@@ -400,15 +411,45 @@ local function normalized(s)
   return (s:lower():gsub("[\208\209][\128-\191]",function(c) return Cyrillic[c] or c end)
     :gsub("^%s+",""):gsub("[%s!?.]+$",""):gsub("%s+"," "))
 end
+-- Configurable literal phrases and optional trailing wildcard. Never run
+-- user-supplied Lua patterns or match arbitrary mentions in normal chat.
+function C.summonMatch(text,config)
+  if type(text)~="string" or #text>100 then return false end
+  local norm=normalized(text)
+  if norm=="" then return false end
+  config=type(config)=="string" and #config<=512 and config or R.defaults.summonKeywords
+  for phrase in config:gmatch("[^;\n]+") do
+    local entry=normalized(phrase)
+    if entry==norm then return true end
+    if entry:sub(-2)==" *" then local prefix=entry:sub(1,-3)
+      if #prefix>0 and norm:sub(1,#prefix+1)==prefix.." " then return true end
+    end
+  end
+  return false
+end
+-- Range is local to this warlock, not a raid-wide position. Never interpret
+-- an inaccessible result, missing token, or not-visible unit as proof of distance.
+function C.summonRange(id,model)
+  local m=activeMember(id,model)
+  if not m or not R.isLock or (R.inCombat and R.inCombat()) or not m.unit or not R.playerGUID or not R.safe or R.playerGUID(m.unit)~=id then return "unknown" end
+  if id==R.me then return "near" end
+  local near,checked=R.safe(UnitInRange,m.unit)
+  if checked==true and near==true then return "near" end
+  if checked==true and near==false then return "far" end
+  local interact=R.safe(CheckInteractDistance,m.unit,4)
+  if interact==true or interact==1 then return "near" end
+  return "unknown"
+end
 function C.chat(text,sender)
   if not R.db or not grouped() or not isWarlock(R.me)
       or not R.clean(text) or not R.clean(sender)
       or type(text)~="string" or #text>100 or type(sender)~="string" or #sender>100 then return false end
   local norm=normalized(text)
-  local kind=R.db.parseHSChat and hsRequests[norm] and "J" or R.db.parseSummonChat and requests[norm] and "Q"
+  local kind=R.db.parseHSChat and hsRequests[norm] and "J" or R.db.parseSummonChat and C.summonMatch(norm,R.db.summonKeywords) and "Q"
   if not kind then return false end
   local target=R.senderID and R.senderID(sender)
   if not target or not activeMember(target) then return false end
+  if kind=="Q" and C.summonRange(target)=="near" then return false end
   ensure();local s=bucket(kind)[target];local now=R.now()
   if s and s.done and now-s.done.t<=DONE_GRACE then return false end
   return C.request(target,kind)
@@ -536,7 +577,7 @@ function C.view(model,now)
       local incoming=kind=="Q" and C.incoming[target]
       local evidence=incoming and M.timeValid(incoming.t,now,30) and incoming.t>=t-5 and (incoming.expires>now and "pending" or incoming.hadPending and "ended") or nil
       out[#out+1]={id=target,name=m.name,class=m.class,role=m.role,t=t,claimedBy=actor,claimName=claim and claim.name,invited=invited,
-        evidence=evidence,inviteExpires=evidence=="pending" and incoming.expires or nil}
+        evidence=evidence,inviteExpires=evidence=="pending" and incoming.expires or nil,range=kind=="Q" and C.summonRange(target,model) or nil}
     end
   end end
   local plans={}

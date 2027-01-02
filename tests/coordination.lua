@@ -123,4 +123,40 @@ eq(#view().summons,0,"future request actually closed")
 eq(completed,2,"one more explicit completion")
 check(not C.complete(c),"future request cannot be counted twice")
 eq(completed,2,"future completion dedup")
+-- Configurable exact phrases and safe prefix syntax.
+check(C.summonMatch("123 sum please",R.defaults.summonKeywords),"default 123 with words")
+check(C.summonMatch(" САММОН ПЛИЗ! ",R.defaults.summonKeywords),"RU exact phrase")
+check(not C.summonMatch("1234",R.defaults.summonKeywords),"prefix word boundary")
+check(not C.summonMatch("the boss needs summon please",R.defaults.summonKeywords),"incidental conversation ignored")
+check(C.summonMatch("777 please","777 *; special summon"),"custom prefix")
+check(C.summonMatch("special summon","777 *; special summon"),"custom exact")
+check(not C.summonMatch("123","777 *; special summon"),"custom config not additive")
+check(not C.summonMatch("all text",".*"),"Lua patterns not executed")
+-- Range is local, positive and checked. A near request from another warlock
+-- is not globally discarded unless our own invited target arrives.
+C.reset();now=now+11
+R.model.members[c].unit="party2";R.model.members[d].unit="party3"
+local ranges={party2=false,party3=true};local checked=true;local combat=false
+R.inCombat=function()return combat end
+R.playerGUID=function(unit)return unit=="party2" and c or unit=="party3" and d end
+R.safe=function(fn,...) if type(fn)=="function" then return fn(...) end end
+UnitInRange=function(unit)return ranges[unit],checked end
+CheckInteractDistance=function()return false end
+eq(C.summonRange(c),"far","verified false range")
+eq(C.summonRange(d),"near","verified positive range")
+check(not C.chat("123","Rogue"),"near chat request ignored")
+checked=false;eq(C.summonRange(c),"unknown","unchecked range unknown")
+CheckInteractDistance=function(unit)return unit=="party3" and 1 or nil end
+eq(C.summonRange(d),"near","positive legacy interact distance")
+combat=true;eq(C.summonRange(d),"unknown","combat range suppressed");combat=false;checked=true
+check(C.chat("123 sum please","Priest"),"far request added")
+check(C.claim(c),"far target claimed")
+check(C.invite(c),"invitation declared")
+check(C.receive(b,q("R",d,now,1),now),"near remote request retained")
+check(not C.claim(d),"near target cannot be claimed locally")
+ranges.party2=true;C.checkArrivals(now);eq(#view().summons,2,"first positive sample insufficient")
+now=now+3;C.checkArrivals(now);eq(#view().summons,1,"two samples close claimed invited request")
+eq(view().summons[1].id,d,"near remote request not globally closed")
+eq(completed,3,"arrival counted once")
+now=now+3;C.checkArrivals(now);eq(completed,3,"no duplicate arrival completion")
 print("OK coordination: "..n.." checks")

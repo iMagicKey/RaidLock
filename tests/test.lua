@@ -89,7 +89,8 @@ GetTradePlayerItemLink=function(i) if i==1 and offered then return "|Hitem:9421|
 RaidLockDB={hidden=true,showParty=false,showSolo=true,curse="elements"}
 R.initDB()
 eq(R.db.hidden,nil,"old persistent hidden state removed");eq(R.db.showRaid,false,"legacy group rule migrated to raids")
-eq(R.db.showParty,false,"legacy party rule preserved");eq(R.db.curse,"elements","old assignment preserved");eq(R.db.schema,3,"new settings schema")
+eq(R.db.showParty,false,"legacy party rule preserved");eq(R.db.curse,"elements","old assignment preserved");eq(R.db.schema,4,"new settings schema")
+local oldDB=RaidLockDB;RaidLockDB={};R.initDB();eq(R.db.showSolo,false,"fresh profile solo hidden");eq(R.db.showParty,true,"fresh party shown");eq(R.db.showRaid,true,"fresh raid shown");eq(R.db.hudCollapsed,false,"fresh HUD unfolded");eq(R.db.showSummons,true,"queue shown by default");R.db.summonExpanded=true;R.initDB();eq(R.db.summonExpanded,true,"schema 4 preferences survive reload");RaidLockDB=oldDB;R.initDB()
 R.db.hidden=true;R.initDB();eq(R.db.hidden,nil,"hidden state never persists across reload");R.db.showParty=true;R.db.showRaid=true;R.Coord.init();R.Ready.init()
 check(R.refreshRoster(),"roster refresh");eq(R.me,a,"player id");eq(R.senderID("Lock B-Test"),b,"full sender mapping")
 eq(R.groupMode(),"party","party visibility mode")
@@ -129,10 +130,31 @@ R.registered=true;R.queueMessage("hello",M.hello());chatlock=true;R.flush();eq(#
 chatlock=false;R.flush();eq(#sent,1,"queued message transmitted after unlock")
 local old=R.db.language;R.db.language="ru";eq(R.L("unknown"),"Нет данных","ru localization");R.db.language="en";eq(R.L("unknown"),"Unknown","en localization");R.db.language=old
 R.demo=true;local rows,v=R.makeRows(R.previewModel(),now);check(#rows>0,"preview model")
-local hasLight=false;for _,r in ipairs(rows)do if r.left=="Lightpriest" and r.right=="01:24" then hasLight=true end end
-check(not hasLight,"HS cooldown hidden by default")
-R.db.showHSCD=true;rows=R.makeRows(R.previewModel(),now);for _,r in ipairs(rows)do if r.left=="Lightpriest" and r.right=="01:24" then hasLight=true end end
-check(hasLight,"HS cooldown enabled")
+local function header(rows,key) for _,r in ipairs(rows) do if r.header and r.section==key then return r end end end
+local function details(rows,key) local out={};for _,r in ipairs(rows) do if not r.header and r.section==key then out[#out+1]=r end end;return out end
+eq(#rows,6,"six collapsed headers")
+eq(header(rows,"missingExpanded").right,"2 / 6","confirmed missing over roster")
+eq(header(rows,"summonExpanded").right,"2","active request count")
+eq(#details(rows,"summonExpanded"),0,"collapsed queue no names")
+R.db.summonExpanded=true;rows=R.makeRows(R.previewModel(),now)
+local requests=details(rows,"summonExpanded");eq(#requests,2,"expanded queue shows both players")
+eq(requests[1].left,"Frostmage","oldest summon first");eq(requests[1].right,"Shadowweaver","claiming warlock visible")
+eq(requests[2].left,"Swiftblade","waiting player visible");eq(requests[2].right,R.L("summonWaiting"),"unclaimed status")
+R.db.summonExpanded=false;R.db.missingExpanded=true;R.db.ssExpanded=true;R.db.ssCDExpanded=true;R.db.stockExpanded=true;R.db.curseExpanded=true
+rows=R.makeRows(R.previewModel(),now);eq(#details(rows,"missingExpanded"),2,"only known missing players")
+eq(details(rows,"ssExpanded")[1].left,"Lightpriest","SS recipient")
+eq(details(rows,"ssExpanded")[1].right,"24:40","SS timer")
+local multiple=R.previewModel();local guid1="Player-1-00000001";local guid2="Player-1-00000002";local guid3="Player-1-00000003"
+M.aura(multiple,guid1,now+1700,guid2,now,now,true);M.aura(multiple,guid2,now+800,guid1,now,now,true);M.aura(multiple,guid3,now+400,guid2,now,now,true)
+local multiRows=R.makeRows(multiple,now);local multi=details(multiRows,"ssExpanded")
+eq(multi[1].right,"28:20","descending SS timer first");eq(multi[4].right,"06:40","descending SS last");check(header(multiRows,"ssExpanded").right:find("+2",1,true),"narrow width overflow")
+R.db.hudWidth=480;multiRows=R.makeRows(multiple,now);check(header(multiRows,"ssExpanded").right:find("+1",1,true),"wider width fits more timers");R.db.hudWidth=R.defaults.hudWidth
+local sampleQueue={summons={{id=guid1,name="Felcaster",claimedBy=guid2,claimName="Shadowweaver",invited=true,evidence="pending",inviteExpires=now+60}}};R.db.summonExpanded=true
+local inviteRows=R.makeRows(multiple,now,sampleQueue);local invite=details(inviteRows,"summonExpanded")[1];eq(invite.right,"Shadowweaver","claiming lock remains visible during invitation");check(invite.tip:find("01:00",1,true),"invite countdown in tooltip");R.db.summonExpanded=false
+
+eq(header(rows,"stockExpanded").right,"","no folded stock total")
+eq(details(rows,"stockExpanded")[1].right,"12","shard count only")
+for _,key in ipairs({"missingExpanded","ssExpanded","ssCDExpanded","stockExpanded","curseExpanded"}) do R.db[key]=false end
 -- Secret value in a populated bag must not be interpreted as zero.
 local token={};secrets[token]=true;bags[5]=token
 eq(R.scanBags(),nil,"secret item makes snapshot unknown")
@@ -192,6 +214,8 @@ local function widget()
 end
 function Methods:SetSize(w,h) self.w,self.h=w,h end
 function Methods:SetHeight(h) self.h=h end
+function Methods:SetWidth(w) self.w=w end
+function Methods:GetText() return self.value end
 function Methods:GetHeight() return self.h end
 function Methods:GetWidth() return self.w end
 function Methods:GetCenter() return 100,100 end
@@ -222,14 +246,14 @@ SlashCmdList={};tinsert=table.insert
 R.createHUD();R.render()
 check(R.hud:IsShown(),"lock HUD visible")
 R.toggleOptions();check(R.options:IsShown(),"options visible")
-local before=R.db.showHSCD;R.options.checks.showHSCD.scripts.OnClick()
-eq(R.db.showHSCD,not before,"real toggle callback")
+local before=R.db.showMissing;R.options.checks.showMissing.scripts.OnClick()
+eq(R.db.showMissing,not before,"real toggle callback");R.options.checks.showMissing.scripts.OnClick()
 R.selectCurse("recklessness");eq(R.db.curse,"recklessness","real selection callback")
 R.options.preview.scripts.OnClick();check(R.demo,"preview callback enabled")
 R.options.preview.scripts.OnClick();check(not R.demo,"preview callback disabled")
 R.options.close.scripts.OnClick();check(not R.options:IsShown(),"options close callback")
 R.openOptions("curses");eq(R.options.selected,"curses","direct category selection")
-eq(#R.optionSections,8,"eight categorized settings sections")
+eq(#R.optionSections,9,"nine categorized settings sections")
 for _,section in ipairs(R.optionSections) do
   eq(R.options.pages[section.id]:IsShown(),section.id=="curses","only selected section visible")
   for _,k in ipairs(section.checks) do
@@ -244,17 +268,16 @@ R.options.preview.scripts.OnClick(); R.options.close.scripts.OnClick()
 check(R.demo and R.hud:IsShown(),"closing settings keeps preview visible")
 R.demo=false;R.render()
 R.createMinimap();local mini=R.minimap;check(mini and mini:IsShown(),"minimap button independent")
-R.hud.hideBtn.scripts.OnClick();check(R.manualHUD==false and not R.hud:IsShown(),"manual HUD hide");check(mini:IsShown(),"minimap remains visible")
+R.hud.collapseBtn.scripts.OnClick();check(R.hud:IsShown() and R.db.hudCollapsed and not R.hud.scroll:IsShown(),"fold keeps one strip");check(mini:IsShown(),"minimap remains visible")
 local _,epochBefore=R.visibilityContext();R.refreshRoster();R.render()
-eq(select(2,R.visibilityContext()),epochBefore,"ordinary roster update keeps epoch")
-check(not R.hud:IsShown(),"ordinary roster update respects manual hide")
-mini.scripts.OnClick(mini,"LeftButton");check(R.manualHUD==true and R.hud:IsShown(),"left click recovers HUD")
+check(R.db.hudCollapsed and R.hud:IsShown(),"ordinary roster update keeps folded strip")
+mini.scripts.OnClick(mini,"LeftButton");check(not R.db.hudCollapsed and R.hud.scroll:IsShown(),"left click unfolds HUD")
 mini.scripts.OnClick(mini,"RightButton");check(R.options:IsShown(),"right click opens settings")
 R.options.close.scripts.OnClick();check(R.hud:IsShown(),"closing settings keeps live HUD")
 R.manualHUD=nil;R.db.showParty=false;R.render();check(not R.hud:IsShown(),"party auto rule")
 mini.scripts.OnClick(mini,"LeftButton");check(R.hud:IsShown(),"manual show works even when auto rule off")
-R.hud.hideBtn.scripts.OnClick();check(not R.hud:IsShown(),"explicit hide in party")
-IsInRaid=function()return true end;R.db.showRaid=true;R.render();check(R.hud:IsShown(),"raid transition clears old manual hide even if party rule off")
+R.hud.collapseBtn.scripts.OnClick();check(R.hud:IsShown() and R.db.hudCollapsed,"fold in party")
+IsInRaid=function()return true end;R.db.showRaid=true;R.render();check(R.hud:IsShown(),"raid transition respects raid rule")
 eq(R.manualHUD,nil,"new context uses automatic rule")
 check(select(2,R.visibilityContext())>epochBefore,"context epoch advances on raid conversion")
 -- A raid with <=5 members is still a raid, not a party. Capture real subgroups.
@@ -273,21 +296,24 @@ R.db.showSolo=true;R.render();check(R.hud:IsShown(),"solo enabled")
 R.db.showSolo=false;R.render();check(not R.hud:IsShown(),"solo disabled")
 R.db.showSolo=true;R.db.showParty=true;R.db.showRaid=true;IsInGroup=function()return true end
 mini.scripts.OnDragStart(mini);mini.scripts.OnDragStop(mini);eq(R.db.minimapAngle,0,"drag persists angle")
-R.hideHUD();R.resetHUD();check(not R.hud:IsShown(),"position reset preserves session hide")
+R.hideHUD();R.resetHUD();check(R.hud:IsShown() and R.db.hudCollapsed,"position reset preserves collapsed strip")
 R.manualHUD=nil;R.render();check(R.hud:IsShown(),"return to automatic visibility")
 R.refreshRoster();R.sample(true)
-restrict=true;R.render();check(R.hud.compact,"combat compact mode selected")
-check(R.hud.compactPanel:IsShown() and not R.hud.scroll:IsShown(),"combat uses icon tile strip")
-check(#R.hud.tiles>0 and R.hud.h<=125,"compact HUD at most two rows")
-for _,b in ipairs(R.hud.tiles) do
-  check(b.icon.w==22 and b.icon.h==22,"combat tile native square")
-  check(b.icon.tex[1]==b.icon.tex[3] and b.icon.tex[2]==b.icon.tex[4],"combat tile symmetric crop")
-  if b.icon:IsShown() then check(R.validIcon(b.icon.texture),"combat tile valid native texture") end
-end
-local compact=R.makeRows(R.model,now,true)
-for _,r in ipairs(compact) do check(r.left~="Healer","compact omits individual players") end
-restrict=false;R.render();check(not R.hud.compact,"combat end restores detailed mode")
-check(R.hud.scroll:IsShown() and not R.hud.compactPanel:IsShown(),"detailed mode restores scroller")
+R.setHUDCollapsed(false);R.render();local normal=R.makeRows(R.model,now);local height=R.hud.h
+restrict=true;R.render();local combat=R.makeRows(R.model,now)
+eq(#combat,#normal,"combat preserves collapsed header count");eq(R.hud.h,height,"combat preserves window height")
+for i,r in ipairs(combat) do eq(r.section,normal[i].section,"combat preserves header ordering");if r.ico then check(R.validIcon(r.ico),"native icon in combat") end end
+check(R.hud.scroll:IsShown(),"combat preserves main scroller")
+restrict=false;R.render();check(R.hud.scroll:IsShown(),"same view after combat")
+R.db.ssExpanded=true;M.aura(R.model,c,now+1200,a,now,now,true)
+local active=R.makeRows(R.model,now);local visibleSS=details(active,"ssExpanded");eq(visibleSS[1].right,"20:00","readable SS detail timer")
+restrict=true;local combatSS=R.makeRows(R.model,now);eq(#details(combatSS,"ssExpanded"),#visibleSS,"expanded SS rows preserved entering combat");eq(details(combatSS,"ssExpanded")[1].right,"-","restricted SS timer becomes dash");eq(header(combatSS,"ssExpanded").right,"-","restricted header becomes dash");restrict=false;R.db.ssExpanded=false
+
+local locked=R.db.locked;R.hud.pin.scripts.OnClick();eq(R.db.locked,not locked,"pin toggles position lock")
+R.hud.pin.scripts.OnClick();eq(R.db.locked,locked,"pin unlocks")
+R.hud.grip.scripts.OnDragStart();R.hud:SetSize(350,248);R.hud.grip.scripts.OnDragStop()
+eq(R.db.hudWidth,350,"resize persists width");eq(R.db.hudRows,10,"resize persists visible rows")
+R.resetHUD()
 for _,k in ipairs({"budgetHS","budgetSummons","budgetSS","budgetGroupReserve","useAutoVisibility","tip_useAutoVisibility"}) do
   check(R.locales.en[k] and R.locales.ru[k],"new control localized "..k)
 end
@@ -301,6 +327,10 @@ for _,card in ipairs(R.iconAudit.cards) do
 end
 R.iconAudit.close.scripts.OnClick()
 R.openTasks("summons");check(R.tasks:IsShown(),"task window opens")
+R.openOptions();check(R.options:IsShown() and not R.tasks:IsShown(),"options replaces task dialog")
+R.openIconAudit();check(R.iconAudit:IsShown() and not R.options:IsShown(),"icon audit replaces options dialog")
+R.openTasks("summons");check(R.tasks:IsShown() and not R.iconAudit:IsShown(),"tasks replaces icon audit dialog")
+
 eq(R.tasks.selected,"summons","queue task tab")
 R.openTasks("assignments");eq(R.tasks.selected,"assignments","assignments tab")
 R.openTasks("ready");eq(R.tasks.selected,"ready","readiness tab")
@@ -314,6 +344,10 @@ boot.scripts.OnEvent(boot,"READY_CHECK_FINISHED");check(not R.Ready.isActive(now
 boot.scripts.OnEvent(boot,"ENCOUNTER_END",1,"Boss",1,3,0);check(R.Ready.isActive(now),"failed encounter triggers preparation")
 boot.scripts.OnEvent(boot,"ENCOUNTER_START");check(not R.Ready.isActive(now),"new encounter ends preparation")
 boot.scripts.OnEvent(boot,"CHAT_MSG_PARTY","123","Healer-Test");eq(#R.Coord.view(R.model,now).summons,1,"boot readable group chat request")
+check(not boot.events.CHAT_MSG_WHISPER,"summon chat restricted to group channels")
+R.db.summonExpanded=false;local activeRows=R.makeRows(R.model,now);eq(header(activeRows,"summonExpanded").right,"1","live queue counter in main HUD")
+R.db.summonExpanded=true;activeRows=R.makeRows(R.model,now);eq(details(activeRows,"summonExpanded")[1].left,"Healer","live request rendered inside HUD")
+R.db.summonExpanded=false;R.render()
 
 check(not boot.events.COMBAT_LOG_EVENT_UNFILTERED,"no restricted combat log event")
 check(type(SlashCmdList.RAIDLOCK)=="function","slash registered")
@@ -334,9 +368,7 @@ f.portalBtn.scripts.OnClick();eq(R.Coord.myPortal,not oldPortal,"portal button c
 local oldUtil=R.Coord.myUtility
 f.utilityBtn.scripts.OnClick();check(R.Coord.myUtility~=oldUtil,"utility button cycles duty")
 R.openTasks("assignments")
-local mask=R.Coord.myHSMask
-f.groupButtons[1].scripts.OnClick()
-check(R.Coord.myHSMask~=mask,"multi-group chip toggles responsibility")
+check(rawget(f,"groupButtons")==nil,"HS assignments absent from task UI")
 R.openOptions("curses")
 local beforeReq=R.db.requireElements
 R.options.requireButtons.elements.scripts.OnClick()
@@ -344,10 +376,24 @@ eq(R.db.requireElements,not beforeReq,"required curse selector wired")
 R.options.checks.noCurseDuty.scripts.OnClick()
 check(R.db.noCurseDuty and R.db.curse=="none","explicit no curse duty control")
 R.selectCurse("elements");eq(R.db.noCurseDuty,false,"selecting a curse clears opt-out")
-R.openOptions("display")
-local oldMode=R.db.showMyTasks
-R.options.checks.showMyTasks.scripts.OnClick();eq(R.db.showMyTasks,not oldMode,"personal HUD can be disabled")
-R.options.checks.showMyTasks.scripts.OnClick();eq(R.db.showMyTasks,oldMode,"personal HUD can be restored")
+R.openOptions("coord");check(not R.tasks:IsShown(),"opening settings closes task overlay")
+R.options.summonEdit:SetText("please summon me; 777 *");R.options.summonApply.scripts.OnClick()
+eq(R.db.summonKeywords,"please summon me; 777 *","custom summon phrases saved")
+check(R.Coord.summonMatch("777 sum please",R.db.summonKeywords),"custom prefix")
+check(not R.Coord.summonMatch("123",R.db.summonKeywords),"custom list replaces defaults")
+R.options.summonDefaults.scripts.OnClick();eq(R.db.summonKeywords,R.defaults.summonKeywords,"restore default phrases")
+R.demo=true;R.setHUDCollapsed(false);R.db.summonExpanded=false;R.render()
+local function clickSection(key)
+  local rows=R.makeRows(R.previewModel(),now);for i,r in ipairs(rows) do if r.header and r.section==key then R.hud.rows[i].scripts.OnClick(R.hud.rows[i]);return end end
+  error("missing header "..key)
+end
+clickSection("summonExpanded");check(R.db.summonExpanded,"queue header click expands")
+local rows=R.makeRows(R.previewModel(),now);eq(#details(rows,"summonExpanded"),2,"click shows requests in main HUD")
+clickSection("summonExpanded");check(not R.db.summonExpanded,"second click folds queue")
+for _,key in ipairs({"missingExpanded","ssExpanded","ssCDExpanded","stockExpanded","curseExpanded"}) do
+  R.db[key]=false;R.render();clickSection(key);check(R.db[key],"independent header expands "..key);clickSection(key);check(not R.db[key],"independent header collapses "..key)
+end
+R.demo=false
 -- Both locales: no placeholder keys, native square icons, preview never sends.
 for _,lang in ipairs({"en","ru"}) do
   R.db.language=lang;R.demo=true;R.refreshOptions()

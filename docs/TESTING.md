@@ -1,18 +1,22 @@
-# Test status — 0.3.0-beta
+# Test status — 0.3.1-beta
 
 Target: World of Warcraft Forever 1.60.1–1.60.2, Interface 16001, 16002.
-Local validation: 419 integration/mock checks, 87 coordination checks, 92 readiness checks and 241 new multi-client/40-player checks (839 total), Lua syntax and ZIP integrity. Not a live client test.
 
-## Live checklist (pending)
-1. Install/reload in Forever; enable Lua errors. Open /rl, /rl demo, switch EN/RU, hover every setting. Click /rl icons, screenshot gallery, inspect all native textures for correct artwork, centered square cropping, no empty/black icons. Test HUD row, combat tile, curse selector and minimap sizes at several scales.
-2. Fresh install and migration: solo/party/raid rules. Hide in raid, roster change must not wake it; join a different raid or convert party into raid, auto rule applies. /rl auto restores rules. Left/right-click minimap, position lock and drag. In combat compact icon tiles; after combat detailed HUD returns. Manual hide is respected during checks.
-3. Two installed warlocks and a third character: owner HS reports, estimates after successful trade, cancel, each rank, unknown without reports, cooldown with another stone present. Confirmed missing and unknown distinct. Check shards in standard/reagent bags, not bank; gain/spend and debug count source.
-4. Apply SS out of combat by installed and noninstalled warlocks, expiry/source, stale tilde under restrictions. Test plans without aura; actual aura separate. Check official curse icons for Elements, Recklessness, Weakness, Tongues and Exhaustion; assignment duplicates.
-5. Two updated warlocks: request "123" in chat, both see queue; simultaneous claim, release, complete, cancel, group join/leave; no action automated. Assign HS subgroup, planned SS target, overlapping claims and duplicate SS warnings. Old version still exchanges basic RL1, does not see new tasks.
-6. Ready Check and failed boss encounter: preparation view and timely collapse; test reserve settings, unknown stock, planned SS/summons, personal demon/Sacrifice/weapon stone states and local net stats. No automated readiness answer.
-7. Combat/instance restrictions: no blocked action popup; test recovery after restrictions, unreadable data remains unknown; test with Nemesis and other UI addons. Report version, screenshot and anonymized /rl debug.
+## Local validation
+- 446 integration/model/UI mock checks; 111 coordination checks; 92 readiness checks; 241 multi-client/40-player checks: **890 total**.
+- Six independent sections, confirmed-missing count and exact roster denominator, descending SS timer overflow, shard-only display, queue count/list, claim ownership through invitation, RU/EN keys, native icon ID/path and symmetric crop, click callbacks, dialog exclusivity, resize, pin, schema migration and solo/party/raid rules. In-combat transition preserves presentation and restricted SS detail/header shows a dash.
+- Current group scope, duplicate requests/claims, custom phrases and safe suffix wildcard, excluded whisper, range unknown/near/far, two separated arrival samples, cancellation/retry, reload, stale/secret data, privacy, compatibility and inventory evidence.
+- Syntax-loaded by Lua, packaged archive validated against the declared TOC and version. Local mocks and sample illustrations do not substitute for the live client test.
 
-8. Two to four updated warlocks in a 10/20/40 player raid: multi-select all eight subgroups, overlap, role priority, local My Tasks versus full details, click roster picker, explicit HS request from non-addon player, claim and successful trade closure. Test unknown HS without misreporting empty bags.
-9. Set individual reserves and compare group vs per-warlock budget, confirm SS from a different caster, assigned cooldown and readable backup. Toggle required curse checklist for the encounter composition and no-duty assignment; do not confuse plans with enemy auras.
-10. Request summon, claim, mark invite, confirm receipt on an installed recipient when permitted, close prompt without arrival, release/retry, manual done. A departed requester should not remove tasks for current targets. Test late join, out-of-order/duplicate messages, /reload while grouped, privacy toggle, true group boundary; same-roster restore must not resurrect tasks in another group.
-11. In a real Forever spellbook, verify Portal of Summoning variants and cooldown, reagent estimates, assigned provider, optional Imp/Blood Pact, Banish, Spell Lock, Devour Magic and Fear duties. Open /rl icons to inspect every texture; the generated illustrations use placeholders and do not validate actual client art.
+## Live Forever checklist (pending)
+1. Install/reload in Forever; enable Lua errors (`/console scriptErrors 1`). Confirm 0.3.1-beta in `/rl` settings and native artwork in `/rl icons`. Test RU/EN, long labels, square centered icons, hover help and `/rl demo` at several UI scales/widths.
+2. Fresh profile: hidden solo, visible in party/raid, independent settings and existing-rule migration. Left/right-click minimap, -/+ fold/unfold, pin and lower-right resize; `/rl auto` and `/rl reset`. Move HUD and reload. Switch settings/queue/icon gallery and inspect layering. Check HUD stays the same during combat, including expanded sections.
+3. Two installed warlocks and third character: owner HS reports, estimates after successful trade, cancel, each rank, unknown without reports. Confirm missing count / all group members, unknown names only in tooltip; no holders/HS cooldown rows in main HUD. Check Soul Shards including reagent bag and excluded bank.
+4. Observe SS cast by installed and noninstalled warlocks out of combat, recipient, expiry, descending header timers and per-warlock cooldown. In restricted combat data becomes dash rather than stale marker or new HUD. Check official curse icons/names and synchronization.
+5. Two updated warlocks in a party/raid: `123`, `123 sum please`, Cyrillic phrases and custom exact/prefix phrases, ignored normal chat and whispers, one shared queue count, one winning claim after simultaneous requests. Expand/collapse, select a queue row, click management button, release, retry, finish/cancel.
+6. Test genuinely nearby, distant, different instance/phase and inaccessible range. A remote request near only one nonclaiming warlock must not be deleted for everyone. After a declared invitation, two positive local samples may close the claiming worker's request. Test canceled prompt without arrival; manual completion remains available. No detected physical cast or inference of non-addon lock activity.
+7. Check group transitions, late join, out-of-order/duplicate messages, /reload while grouped, privacy toggle, true group identity and origin departure. No requests from old groups resurrected. Previous peers retain wire compatibility.
+8. Check separate readiness summary and after-wipe, SS planning/backup, required curses, budget, optional portal/demon/weapon stats. Ensure HS assignment and shard reserve headings do not appear in the main HUD.
+9. Confirm no blocked-action popup alongside Nemesis and other Forever UI addons. Record version, screenshot and anonymized `/rl debug` on failure.
+
+Live verification remains pending; no claim that Forever runtime behavior or real textures have been visually verified.

@@ -7,7 +7,7 @@ local events={"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","PLAYER_REGEN_ENABLE
   "GROUP_JOINED","GROUP_LEFT","GROUP_FORMED","RAID_ROSTER_UPDATE",
   "READY_CHECK","READY_CHECK_FINISHED","ENCOUNTER_START","ENCOUNTER_END",
   "CHAT_MSG_PARTY","CHAT_MSG_PARTY_LEADER","CHAT_MSG_RAID","CHAT_MSG_RAID_LEADER",
-  "CHAT_MSG_INSTANCE_CHAT","CHAT_MSG_INSTANCE_CHAT_LEADER","CHAT_MSG_WHISPER",
+  "CHAT_MSG_INSTANCE_CHAT","CHAT_MSG_INSTANCE_CHAT_LEADER",
   "UNIT_PET","PLAYER_EQUIPMENT_CHANGED","SPELLS_CHANGED","CONFIRM_SUMMON"}
 local function setup()
   R.initDB()
@@ -83,7 +83,7 @@ f:SetScript("OnEvent",function(self,event,...)
   elseif event=="ENCOUNTER_END" then
     local _,_,_,_,success=...
     R.Ready.encounterEnd(success);R.scheduleSample(.5);R.render()
-  elseif event=="CHAT_MSG_PARTY" or event=="CHAT_MSG_PARTY_LEADER" or event=="CHAT_MSG_RAID" or event=="CHAT_MSG_RAID_LEADER" or event=="CHAT_MSG_INSTANCE_CHAT" or event=="CHAT_MSG_INSTANCE_CHAT_LEADER" or event=="CHAT_MSG_WHISPER" then
+  elseif event=="CHAT_MSG_PARTY" or event=="CHAT_MSG_PARTY_LEADER" or event=="CHAT_MSG_RAID" or event=="CHAT_MSG_RAID_LEADER" or event=="CHAT_MSG_INSTANCE_CHAT" or event=="CHAT_MSG_INSTANCE_CHAT_LEADER" then
     local msg,sender=...
     if R.Coord.chat(msg,sender) then R.render() end
   elseif event=="CONFIRM_SUMMON" then R.Coord.sampleIncoming(R.now());R.render()

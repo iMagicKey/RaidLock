@@ -1,34 +1,33 @@
-RAID LOCK — beta 0.3.0-beta
+RAID LOCK — beta 0.3.1-beta
 Target: World of Warcraft: Forever 1.60.1–1.60.2 (16001, 16002).
 Unzip into Interface/AddOns so RaidLock/RaidLock.toc exists. Enable addon.
-Use /rl for settings. Left-click minimap icon: show/hide; right-click:
-settings; drag to move. Closing settings does not hide the HUD.
-Fresh installs: show in parties and raids, hide solo. Retain prior rules.
-Manual visibility applies to this group context; /rl auto restores rules.
-Combat: compact square native icons, hover for details. Ready Check and
-failed encounters: preparation overview. Configure eight settings pages.
-My Tasks is the compact default HUD (turn off for raid overview). Click a
-row for details. /rl tasks: four tabs, scrollable roster picker, multiple
-HS subgroups and explicit HS claims. Recognizes exact hs/хс/123 requests in
-readable chat. Requests do not prove inventory. Summons: claim, invite,
-release/retry, manual done/cancel; readable recipient prompt may be shown.
-SS plans distinguish observed caster/expiry, assigned cooldown and backup.
-Optional Portal of Summoning provider and demon/control duties. Reagent
-cost is a conservative estimate. Assignments and prompt reports are not
-proof of spell use or arrival. No gameplay automation.
-Prepare: /rl ready. Check missing/unknown HS, observed SS, curse/assignment
-conflicts, pending summons, required curse checklist, per-warlock Shard
-budget and synchronized reserves. Explicit no-curse duty is supported. Personal demon,
-Sacrifice, Firestone/Spellstone checks and /rl stats are optional.
-Share supplies and selected curses with addon peers. No direct remote
-inventory access; successful trade estimates last 15 min and owner reports
-100 s. Restricted data is unknown; ~ means last known/partial. Actual
-cooldowns and SS removal may be unavailable in combat. Bank excluded.
-Tasks expire in 15 min; pending requests survive origin leaving. A short
-same-roster UI reload snapshot is checked before resuming; changed groups
-are cleared. Update fellow warlocks to 0.3.0 for extended coordination.
-Native icon gallery: /rl icons (hover for texture IDs or paths).
-Other commands: /rl demo, /rl sync, /rl toggle, /rl reset, /rl debug.
-Automatic English/Russian client language; English fallback.
+Use /rl for settings. Left-click minimap icon: open if hidden by automatic
+rules, otherwise fold/unfold; right-click: settings; drag to move icon.
+Fresh install: HUD visible in party/raid, hidden solo. Prior rules retained.
+Use /rl auto to restore automatic visibility. Nine settings categories.
+HUD: click any of the six headings to expand or collapse its own details.
+No Healthstone: confirmed missing / entire roster; unknown in tooltip.
+Soulstone: remaining duration descending; unavailable data is a dash.
+Soulstone cooldown: each warlock's reported ready/unknown/time remaining.
+Soul Shards: individual reported count. Curses: declared assignments.
+Summon queue: active request count; expand for players and claiming warlock.
+Use -/+ to fold/unfold the HUD, pin to lock/unlock movement, lower-right
+corner to resize. Combat keeps the same layout. Dialogs do not overlap.
+/rl tasks opens queue management, SS plans, utility and readiness.
+Requests: 123, 123 sum please and configurable exact RU/EN phrases in
+party/raid chat. Use semicolons/new lines; trailing space + * is a prefix.
+Warlocks may claim, declare an invite, release, finish or cancel requests.
+Only readable range evidence is used. Two positive samples after one's
+own declared invite close the request; unknown range is not far away.
+Invitations/claims are not proof of actual casting or travel.
+/rl ready: preparation, SS plans, required curses, Shard budget, optional
+personal demon/weapon checks and statistics; not part of compact HUD.
+Share permitted reports with group peers; no direct remote inventory access.
+Trade estimates last 15 min; owner reports 100 s; unknown is not zero.
+Tasks expire in 15 min; same-roster reload snapshots are conservative.
+No public chat automation, casting, protected actions or secret bypasses.
+/rl icons: inspect native textures, /rl demo: preview, /rl sync: resync,
+/rl reset: reset HUD geometry, /rl debug: diagnostic counts.
+Automatic English/Russian game locale; English fallback.
 Local tests passed; visual and multiplayer verification in Forever pending.
 Source: https://github.com/iMagicKey/RaidLock

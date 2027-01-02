@@ -5,7 +5,7 @@ loadpart('Data'); loadpart('Model'); loadpart('Core'); loadpart('Coordination');
 R.db={};for k,v in pairs(R.defaults) do R.db[k]=v end;R.db.language='en'
 R.now=function() return 100000 end;R.demo=true;R.isLock=true
 RAID_CLASS_COLORS={WARLOCK={r=.53,g=.53,b=.93},WARRIOR={r=.78,g=.61,b=.43},ROGUE={r=1,g=.96,b=.41},PRIEST={r=1,g=1,b=1},MAGE={r=.41,g=.80,b=.94}}
-local model=R.previewModel(); local rows=R.makeRows(model,R.now(),false)
+local model=R.previewModel(); local rows=R.makeRows(model,R.now())
 local function escape(s) return (tostring(s):gsub('&','&amp;'):gsub('<','&lt;'):gsub('>','&gt;')) end
 local function hex(c) return string.format('#%02x%02x%02x',math.floor(c[1]*255+.5),math.floor(c[2]*255+.5),math.floor(c[3]*255+.5)) end
 local function begin(path,w,h)
@@ -30,12 +30,12 @@ end
 local shown=math.min(12,#rows)
 local h=math.floor(90+1.95*(35+shown*21)+48)
 local f=begin('media/preview-hud.svg',640,h)
-label(f,'My Tasks HUD','Sample data, not an in-game screenshot',640)
+label(f,'Raid Lock HUD','Sample data, not an in-game screenshot',640)
 f:write('<g transform="translate(50,90) scale(1.95)">')
 rect(f,0,0,270,35+shown*21,'#100d19','#47375f',1)
 txt(f,7,18,'Raid Lock',13,'#c2a0f7','start','bold')
-txt(f,190,17,'PREVIEW',11,'#69d587','end')
-btn(f,196,4,23,20,'>');btn(f,221,4,23,20,'...');btn(f,246,4,20,20,'X')
+txt(f,166,17,'PREVIEW',11,'#69d587','end')
+btn(f,171,4,23,20,'>');btn(f,196,4,23,20,'...');btn(f,221,4,23,20,'');rect(f,226.5,9,12,4,'#aaa2bc');rect(f,230.5,13,4,6,'#aaa2bc');rect(f,231.5,19,2,4,'#aaa2bc');btn(f,246,4,20,20,'-')
 rect(f,5,27,260,1,'#47375f')
 local iconColors={'#77e4a4','#c587f6','#b58cf3','#e5bc7b'}
 local n=0
@@ -59,7 +59,7 @@ txt(f,12,23,'Raid Lock - Settings',16,'#c2a0f7','start','bold');btn(f,628,7,25,2
 txt(f,14,47,R.L('hintTitle'),11,'#9695a9')
 local selected="curses"
 for i,s in ipairs(R.optionSections) do
- btn(f,14,64+(i-1)*38,162,32,R.L(s.key),'start',s.id==selected and '#69d587' or '#ebe8f1')
+ btn(f,14,64+(i-1)*34,162,32,R.L(s.key),'start',s.id==selected and '#69d587' or '#ebe8f1')
 end
 rect(f,186,64,460,380,'#100d19','#47375f',1)
 txt(f,198,88,R.L('sectionCurses'),15,'#c2a0f7')
@@ -84,7 +84,7 @@ local j=0;for _,c in ipairs(R.curses) do if c.exclusive then
  local x,y=198+(j%3)*148,358+math.floor(j/3)*31
  local active=R.db[R.requiredCurseKeys[c.id]];btn(f,x,y,140,26,R.curseShort(c.id),'middle',active and '#69d587' or '#9695a9');j=j+1
 end end
-btn(f,14,451,162,27,R.L('hide'));btn(f,186,451,130,27,R.L('demo')..' [x]')
+btn(f,14,453,162,27,R.L('hudCollapse'));btn(f,186,453,130,27,R.L('demo')..' [x]')
 txt(f,326,468,R.L('preview'),11,'#69d587')
 txt(f,646,492,R.version..' - '..R.L('beta'),10,'#9695a9','end')
 f:write('</g>');txt(f,30,718,'Illustrative icons; the client uses native spell textures.',11,'#b3aabb');f:write('</svg>');f:close()

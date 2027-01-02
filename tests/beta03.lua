@@ -71,6 +71,8 @@ check(not A.Coord.receive(B.me,"RL1|P|100000|1|1|-|3|0|5|0|none|0|bad",now),"rej
 -- Unknown bag state and explicit requests stay separate. Cross-group claim wins.
 local target=id(12)
 A.model.peers[target]=nil;B.model.peers[target]=nil
+A.db.parseHSChat=true -- legacy wire behavior remains opt-in in this test
+for _,r in ipairs(clients) do r.db.showHSAssignments=true end
 check(A.Coord.chat(" НУЖЕН ХС! ","P12"),"Cyrillic exact HS request")
 check(not A.Coord.chat("hs for the tank","P12"),"incidental chat ignored")
 check(not A.Coord.chat(A.secret,"P12"),"secret message ignored")

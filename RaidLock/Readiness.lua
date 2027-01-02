@@ -438,11 +438,13 @@ function Q.view(model,now,coord)
   end
   issue("readyCurseUnknown",unknownCurse,"curse","unknown")
   issue("readyDuplicateCurse",duplicates,"curse","warning")
-  local conflicts=0;for _,claim in ipairs(coord.hsClaims or {}) do if claim.conflict then conflicts=conflicts+1 end end
-  issue("readyDuplicateHSGroup",conflicts,"hs","warning")
   issue("readySummons",b.summons,"summon","warning")
-  issue("readyHSRequests",#(coord.hsRequests or {}),"hs","warning")
-  issue("readyUnallocatedHS",coord.hsUnallocated or 0,"hs","warning")
+  if d.showHSAssignments~=false then
+    local conflicts=0;for _,claim in ipairs(coord.hsClaims or {}) do if claim.conflict then conflicts=conflicts+1 end end
+    issue("readyDuplicateHSGroup",conflicts,"hs","warning")
+    issue("readyHSRequests",#(coord.hsRequests or {}),"hs","warning")
+    issue("readyUnallocatedHS",coord.hsUnallocated or 0,"hs","warning")
+  end
   if d.showPortal then
     local providers,unavailable=0,0
     for _,p in ipairs(coord.portals or {}) do if p.assigned then
